@@ -1,0 +1,149 @@
+# ShopLab — E-commerce Business Logic Training Lab
+
+A deliberately vulnerable, local-only training app for five business-logic classes:
+1. Price / quantity tampering
+2. Coupon reuse
+3. Checkout workflow bypass
+4. Voucher race condition
+5. Per-customer purchase-limit bypass
+
+**Safety:** This app is for localhost / isolated lab use only. It has no real payment gateway, shipping integration, external callbacks, or real customer data. Docker binds only to `127.0.0.1`. Do not expose it to a public network.
+
+## Start (Docker Desktop)
+1. Install Docker Desktop and start its Linux engine.
+2. Extract this project.
+3. In PowerShell, open the extracted `shoplab` directory.
+4. Run:
+   ```powershell
+   docker compose up --build
+   ```
+5. Open `http://127.0.0.1:5000`.
+6. Login as `alice` or `bob`; password: `labpass`.
+
+Stop:
+```powershell
+docker compose down
+```
+Reset lab data:
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:5000/api/reset
+```
+
+## Run without Docker
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+py app.py
+```
+
+## Modes
+- **Vulnerable** (default): intentional weaknesses for learning.
+- **Secure**: server-side validation and protections for comparison.
+Use the mode selector in the web UI. Reset between exercises.
+
+## Dollars and cents — both formats supported
+
+ShopLab accepts both human-readable dollars and integer cents. You do not need to convert values manually in the interface.
+
+For the price-tampering endpoint (`POST /api/cart/update`):
+
+Dollars:
+```json
+{"product_id":101,"quantity":1,"unit_price":"10.00","price_unit":"dollars"}
+```
+
+Cents:
+```json
+{"product_id":101,"quantity":1,"unit_price":1000,"price_unit":"cents"}
+```
+
+You can also send the explicit legacy field `unit_price_cents: 1000`. The coupon preview endpoint accepts `subtotal` + `subtotal_unit` or `subtotal_cents`. The voucher endpoint accepts `amount` + `amount_unit` or `amount_cents`.
+
+API responses retain the exact integer `*_cents` fields for technical testing and also include readable dollar strings such as `total: "$10.00"` and `total_dollars: "10.00"`. Dollar input is parsed with Python Decimal to avoid floating-point rounding errors. Values with more than two decimal places are rejected.
+
+For Burp Suite, keep the `price_unit` / `amount_unit` field with the amount so the server knows how to interpret the number. This is intentionally explicit: `10` dollars and `10` cents are different values.
+
+## Burp Suite
+1. Configure Firefox proxy to `127.0.0.1:8080` if Burp Proxy listener is on port 8080.
+2. Open the ShopLab page through Firefox.
+3. Use the app and capture requests to `/api/...`.
+4. Send requests to Repeater and compare Vulnerable vs Secure mode.
+5. All requests are JSON unless stated otherwise.
+
+## Lab map and seeded data
+- Alice: user id 1; Bob: user id 2; password `labpass`
+- Gaming Laptop: product 101, $1,200, max 2 per customer
+- Limited Edition GPU: product 202, $800, max 1 per customer
+- Wireless Mouse: product 303, $50, max 5 per customer
+- `WELCOME20`: 20% off, one redemption per user in Secure mode
+- `STACK10`: 10% off, one redemption per user in Secure mode
+- `GIFT-500`: $500 simulated voucher
+
+## Five exercises
+
+### 1. Price / quantity tampering
+Capture `POST /api/cart/update`.
+Vulnerable request:
+```http
+POST /api/cart/update
+Content-Type: application/json
+
+{"product_id":101,"quantity":1,"unit_price":"1.00","price_unit":"dollars"}
+```
+Expected vulnerable result: total is calculated from the client-supplied price.
+Secure mode ignores `unit_price` and uses the catalog price. Also test quantity `-1`; secure mode rejects it.
+**Lesson:** never trust price or quantity values from the browser.
+
+### 2. Coupon abuse
+Capture `POST /api/checkout`.
+```json
+{"product_id":303,"quantity":1,"coupon":"WELCOME20"}
+```
+In Vulnerable mode, create multiple orders with the same coupon as Alice. In Secure mode, the second use is rejected. Switch to Bob to see that the one-use rule is per account.
+**Lesson:** enforce coupon limits server-side and record redemption atomically.
+
+### 3. Workflow bypass
+Create an order using `POST /api/checkout`, then send:
+```json
+{"order_id":"YOUR_ORDER_ID"}
+```
+to `POST /api/order/confirm` without calling the payment simulation endpoint.
+Vulnerable mode confirms it; Secure mode rejects unpaid orders.
+For a successful secure flow, call `POST /api/payment/simulate` first, then confirm.
+**Lesson:** every state transition must validate server-side prerequisites.
+
+### 4. Race condition
+Reset the lab first. Send two simultaneous requests to `POST /api/voucher/redeem`:
+```json
+{"voucher":"GIFT-500","order_id":"race-A","amount":"500.00","amount_unit":"dollars"}
+```
+and
+```json
+{"voucher":"GIFT-500","order_id":"race-B","amount":"500.00","amount_unit":"dollars"}
+```
+In Vulnerable mode, the intentional delay creates a check-then-act race window. In Secure mode, the atomic transaction and conditional update allow only one redemption.
+**Lesson:** use atomic conditional updates, transactions, and uniqueness/idempotency controls.
+Do not run race tests against real payment systems or third-party sites.
+
+### 5. Purchase-limit bypass
+Create orders for product 202:
+```json
+{"product_id":202,"quantity":2}
+```
+Vulnerable mode accepts quantity above the per-customer limit. Secure mode rejects it. Also test two separate orders of quantity 1: Secure mode rejects the second because the total per-user limit is one.
+**Lesson:** enforce cumulative limits on the server, not only in the HTML or JavaScript.
+
+## API quick reference
+- `GET /api/products`
+- `POST /api/cart/update`
+- `POST /api/coupons/apply`
+- `POST /api/checkout`
+- `POST /api/order/confirm`
+- `POST /api/payment/simulate` (simulation only)
+- `POST /api/voucher/redeem`
+- `POST /api/reset`
+- `GET /health`
+
+## Important implementation notes
+This is an educational deliberately vulnerable app, not production commerce software. The secure mode is a teaching reference, not a production security certification. The SQLite database is local. The app intentionally omits real payment processing, inventory reservation, email, shipping, and account registration.

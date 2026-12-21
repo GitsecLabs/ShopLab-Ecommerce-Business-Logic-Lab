@@ -1,0 +1,2 @@
+ShopLab Dual Currency Edition 1.1
+Supports dollar and cent input for price, coupon preview, and voucher exercises.

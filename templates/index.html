@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopLab — Business Logic Security</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top"><div class="brand"><span class="logo">S</span><div><b>ShopLab</b><small>Business Logic Security Playground</small></div></div>
+<div class="topright"><span class="pill {{ 'safe' if mode=='secure' else 'warn' }}">{{ mode|upper }} MODE</span><form method="post" action="/mode"><input type="hidden" name="mode" value="{{ 'vulnerable' if mode=='secure' else 'secure' }}"><button class="ghost">{{ 'Switch to Vulnerable' if mode=='secure' else 'Switch to Secure' }}</button></form></div></header>
+<main>
+<section class="hero"><div><p class="eyebrow">LOCAL TRAINING ENVIRONMENT</p><h1>Break the business logic.<br><em>Fix it like a defender.</em></h1><p class="lead">A safe, intentionally vulnerable e-commerce playground. Intercept requests with Burp Suite, test the rules, then switch to Secure Mode and compare.</p><div class="hero-actions"><a class="button" href="#labs">Explore the labs</a><button class="secondary" onclick="resetLab()">Reset lab data</button></div></div><div class="hero-card"><div class="orb">⌁</div><p class="eyebrow">YOUR TEST IDENTITY</p><h2>{{ session.get('username','alice')|title }}</h2><p>Customer account · isolated database</p><form method="post" action="/login" class="login"><select name="username"><option value="alice">Alice (test account)</option><option value="bob">Bob (test account)</option></select><button class="secondary">Switch account</button></form><small>Both accounts use password: <code>labpass</code></small></div></section>
+<div class="notice"><b>⚠ Lab safety</b><span>Local-only practice. No real money, payment gateway, shipping, or external services are connected.</span></div>
+<section id="labs"><div class="section-head"><div><p class="eyebrow">PRACTICE MODULES</p><h2>Five attack surfaces</h2></div><span class="muted">Use browser DevTools or Burp Repeater</span></div>
+<div class="cards">
+<article class="lab"><div class="num">01</div><span class="tag">INTERMEDIATE</span><h3>Price & quantity tampering</h3><p>Can the client dictate the product price or submit an invalid quantity?</p><code>POST /api/cart/update</code><a href="/#lab-console" onclick="preset('price')">Open test console →</a></article>
+<article class="lab"><div class="num">02</div><span class="tag">INTERMEDIATE</span><h3>Coupon abuse</h3><p>Can a single-use discount be redeemed repeatedly?</p><code>POST /api/checkout</code><a href="/#lab-console" onclick="preset('coupon')">Open test console →</a></article>
+<article class="lab"><div class="num">03</div><span class="tag redtag">ADVANCED</span><h3>Workflow bypass</h3><p>Can an unpaid order move directly to confirmed?</p><code>POST /api/order/confirm</code><a href="/#lab-console" onclick="preset('workflow')">Open test console →</a></article>
+<article class="lab"><div class="num">04</div><span class="tag redtag">ADVANCED</span><h3>Race conditions</h3><p>Can two simultaneous requests redeem one voucher twice?</p><code>POST /api/voucher/redeem</code><a href="/#lab-console" onclick="preset('race')">Open test console →</a></article>
+<article class="lab"><div class="num">05</div><span class="tag">INTERMEDIATE</span><h3>Purchase-limit bypass</h3><p>Can a customer exceed the maximum units across orders?</p><code>POST /api/checkout</code><a href="/#lab-console" onclick="preset('limit')">Open test console →</a></article>
+</div></section>
+<section class="console" id="lab-console"><div class="section-head"><div><p class="eyebrow">INTERACTIVE REQUEST BUILDER</p><h2>Send a lab request</h2></div><span class="muted">Same API endpoints used by Burp</span></div>
+<div class="console-grid"><div><label>Exercise</label><select id="exercise" onchange="loadPreset()"><option value="price">01 · Price tampering</option><option value="coupon">02 · Coupon reuse</option><option value="workflow">03 · Workflow bypass</option><option value="race">04 · Voucher race (single request)</option><option value="limit">05 · Purchase limit</option></select><label>Endpoint</label><input id="endpoint" readonly><label>Money input format (for price and voucher exercises)</label>
+<select id="money-unit" onchange="applyMoneyUnit()">
+<option value="dollars">Dollars ($) — example: 10.00</option>
+<option value="cents">Cents (¢) — example: 1000</option>
+</select>
+<p class="hint">You can also edit the JSON directly. The API accepts both formats; responses show readable dollars and exact cents.</p>
+<label>JSON body</label><textarea id="body" spellcheck="false"></textarea><div class="actions"><button class="button" onclick="sendRequest()">Send request</button><button class="secondary" onclick="runRace()">Send two in parallel</button></div><p class="hint">Parallel sending is relevant to the voucher race exercise. Use Reset before repeating it.</p></div><div class="response"><div class="response-head"><b>Server response</b><span id="status" class="muted">Waiting for request</span></div><pre id="output">Your response will appear here…</pre><div class="response-head"><b>Learning note</b></div><p id="lesson" class="lesson">Choose an exercise to see its testing objective.</p></div></div></section>
+<section class="products"><div class="section-head"><div><p class="eyebrow">SEEDED CATALOG</p><h2>Test products</h2></div><span class="muted">Fictional prices · no checkout gateway</span></div><div class="product-grid">{% for p in products %}<div class="product"><div class="product-icon">{{ '⌘' if p.id==101 else '◈' if p.id==202 else '◉' }}</div><div><b>{{ p.name }}</b><p>{{ money(p.price_cents) }} · stock {{ p.stock }} · max {{ p.max_per_user }}/customer</p></div></div>{% endfor %}</div></section>
+<section class="orders"><div class="section-head"><div><p class="eyebrow">LOCAL DATABASE</p><h2>Recent test orders</h2></div><span class="muted">Current account</span></div>{% if orders %}<div class="tablewrap"><table><tr><th>Order ID</th><th>Qty</th><th>Total</th><th>Order state</th><th>Payment</th></tr>{% for o in orders %}<tr><td><code>{{ o.id }}</code></td><td>{{ o.quantity }}</td><td>{{ money(o.total_cents) }}</td><td>{{ o.status }}</td><td>{{ o.payment_status }}</td></tr>{% endfor %}</table></div>{% else %}<p class="muted">No orders yet. Create one through the request builder.</p>{% endif %}</section>
+<section class="footer-note"><b>Researcher mindset:</b> a suspicious HTTP response is a lead, not proof. Verify the persisted state and business impact. Document baseline, modified request, server response, and final state.</section>
+</main><footer>SHOPLAB <span>·</span> Local security training · No real transactions</footer>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body></html>

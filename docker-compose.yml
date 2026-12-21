@@ -1,0 +1,13 @@
+services:
+  shoplab:
+    build: .
+    container_name: shoplab
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      SHOPLAB_SECRET: "replace-this-local-lab-secret"
+    volumes:
+      - shoplab_data:/app/data
+    restart: unless-stopped
+volumes:
+  shoplab_data:

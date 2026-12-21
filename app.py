@@ -1,0 +1,298 @@
+import os, sqlite3, uuid, threading, time
+from decimal import Decimal, InvalidOperation
+from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.environ.get("SHOPLAB_DATA_DIR", os.path.join(APP_DIR, "data"))
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_PATH = os.path.join(DATA_DIR, "shoplab.db")
+app = Flask(__name__)
+app.secret_key = os.environ.get("SHOPLAB_SECRET", "local-lab-only-change-me")
+LOCK = threading.Lock()
+
+def db():
+    con = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+def init_db():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, password TEXT, role TEXT);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price_cents INTEGER, stock INTEGER, max_per_user INTEGER);
+        CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY, percent INTEGER, max_uses INTEGER, uses INTEGER DEFAULT 0, single_use_per_user INTEGER DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, user_id INTEGER, product_id INTEGER, quantity INTEGER, subtotal_cents INTEGER, discount_cents INTEGER, total_cents INTEGER, coupon TEXT, status TEXT, payment_status TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS coupon_redemptions(id INTEGER PRIMARY KEY AUTOINCREMENT, coupon TEXT, user_id INTEGER, order_id TEXT, UNIQUE(coupon,user_id));
+        CREATE TABLE IF NOT EXISTS vouchers(code TEXT PRIMARY KEY, balance_cents INTEGER, redeemed INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS voucher_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, order_id TEXT, amount_cents INTEGER);
+        """)
+        c.execute("INSERT OR IGNORE INTO users VALUES(1,'alice','labpass','customer')")
+        c.execute("INSERT OR IGNORE INTO users VALUES(2,'bob','labpass','customer')")
+        c.execute("INSERT OR IGNORE INTO products VALUES(101,'Gaming Laptop',120000,20,2)")
+        c.execute("INSERT OR IGNORE INTO products VALUES(202,'Limited Edition GPU',80000,10,1)")
+        c.execute("INSERT OR IGNORE INTO products VALUES(303,'Wireless Mouse',5000,100,5)")
+        c.execute("INSERT OR IGNORE INTO coupons VALUES('WELCOME20',20,100,0,1)")
+        c.execute("INSERT OR IGNORE INTO coupons VALUES('STACK10',10,100,0,1)")
+        c.execute("INSERT OR IGNORE INTO vouchers VALUES('GIFT-500',50000,0)")
+        c.commit()
+
+def mode():
+    return session.get("mode", "vulnerable")
+
+def current_user():
+    return session.get("user_id", 1)
+
+def money(cents):
+    return f"${Decimal(int(cents)) / Decimal(100):,.2f}"
+
+def parse_money(data, amount_key, cents_key, unit_key, default_cents):
+    """
+    Accept either:
+      - an explicit integer minor-unit value, e.g. price_cents: 1000
+      - a human amount with unit=dollars, e.g. amount: "10.00"
+      - a human amount with unit=cents, e.g. amount: 1000
+    Dollar values are converted with Decimal (never binary float).
+    """
+    if cents_key in data and data[cents_key] is not None:
+        raw = Decimal(str(data[cents_key]))
+        if raw != raw.to_integral_value():
+            raise ValueError(f"{cents_key} must be a whole number")
+        return int(raw)
+
+    if amount_key not in data or data[amount_key] is None:
+        return int(default_cents)
+
+    try:
+        raw = Decimal(str(data[amount_key]).replace(",", "").replace("$", "").strip())
+    except (InvalidOperation, AttributeError):
+        raise ValueError("Invalid monetary amount")
+
+    unit = str(data.get(unit_key, "dollars")).lower()
+    if unit in ("dollar", "dollars", "usd", "$"):
+        cents = raw * 100
+        if cents != cents.to_integral_value():
+            raise ValueError("Dollar amounts may have no more than 2 decimal places")
+        return int(cents)
+    if unit in ("cent", "cents", "¢"):
+        if raw != raw.to_integral_value():
+            raise ValueError("Cent amounts must be whole numbers")
+        return int(raw)
+    raise ValueError("Unit must be 'dollars' or 'cents'")
+
+def money_fields(prefix, cents):
+    return {
+        f"{prefix}_cents": int(cents),
+        prefix: money(cents),
+        f"{prefix}_dollars": f"{Decimal(int(cents)) / Decimal(100):.2f}",
+    }
+
+def product(pid):
+    with db() as c:
+        return c.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+
+@app.before_request
+def setup():
+    init_db()
+
+@app.route("/")
+def index():
+    with db() as c:
+        products = c.execute("SELECT * FROM products ORDER BY id").fetchall()
+        orders = c.execute("SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 8", (current_user(),)).fetchall()
+    return render_template("index.html", products=products, orders=orders, mode=mode(), money=money)
+
+@app.post("/login")
+def login():
+    username = request.form.get("username","alice")
+    with db() as c:
+        row = c.execute("SELECT * FROM users WHERE username=? AND password='labpass'", (username,)).fetchone()
+    if not row:
+        flash("Use alice or bob; lab password is labpass.")
+    else:
+        session["user_id"] = row["id"]
+        session["username"] = row["username"]
+    return redirect(url_for("index"))
+
+@app.post("/mode")
+def set_mode():
+    session["mode"] = "secure" if request.form.get("mode") == "secure" else "vulnerable"
+    flash("Mode changed. Vulnerable mode is intentionally unsafe; secure mode applies server-side controls.")
+    return redirect(url_for("index"))
+
+@app.get("/api/products")
+def products_api():
+    with db() as c:
+        rows = c.execute("SELECT id,name,price_cents,stock,max_per_user FROM products").fetchall()
+    return jsonify([dict(r) for r in rows])
+
+@app.post("/api/cart/update")
+def cart_update():
+    data = request.get_json(force=True)
+    p = product(int(data.get("product_id", 101)))
+    if not p: return jsonify(error="Unknown product"), 404
+    try:
+        qty = int(data.get("quantity", 1))
+    except Exception:
+        return jsonify(error="Quantity must be an integer"), 400
+    if mode() == "secure":
+        if qty < 1 or qty > p["stock"]:
+            return jsonify(error="Quantity out of allowed range"), 400
+        price = p["price_cents"]
+    else:
+        # Deliberately vulnerable: trusts caller-supplied price and accepts negative quantity.
+        try:
+            price = parse_money(
+                data, "unit_price", "unit_price_cents", "price_unit",
+                p["price_cents"]
+            )
+        except (InvalidOperation, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+    total = price * qty
+    return jsonify(
+        product_id=p["id"], quantity=qty,
+        **money_fields("unit_price", price),
+        **money_fields("total", total),
+        mode=mode()
+    )
+
+@app.post("/api/coupons/apply")
+def coupon_apply():
+    data = request.get_json(force=True)
+    code = str(data.get("coupon","")).upper()
+    with db() as c:
+        cp = c.execute("SELECT * FROM coupons WHERE code=?", (code,)).fetchone()
+        if not cp: return jsonify(error="Invalid coupon"), 404
+        if mode() == "secure":
+            used = c.execute("SELECT 1 FROM coupon_redemptions WHERE coupon=? AND user_id=?", (code,current_user())).fetchone()
+            if used or cp["uses"] >= cp["max_uses"]:
+                return jsonify(error="Coupon already used or exhausted"), 409
+        try:
+            subtotal = parse_money(data, "subtotal", "subtotal_cents", "subtotal_unit", 50000)
+        except (InvalidOperation, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+        discount = subtotal * cp["percent"] // 100
+        total = subtotal - discount
+        return jsonify(
+            coupon=code, percent=cp["percent"],
+            **money_fields("subtotal", subtotal),
+            **money_fields("discount", discount),
+            **money_fields("total", total),
+            mode=mode(),
+            note="Apply endpoint previews discount; order creation records redemption."
+        )
+
+@app.post("/api/checkout")
+def checkout():
+    data = request.get_json(force=True)
+    pid = int(data.get("product_id",101))
+    qty = int(data.get("quantity",1))
+    p = product(pid)
+    if not p: return jsonify(error="Unknown product"),404
+    coupon = str(data.get("coupon","")).upper() or None
+    with db() as c:
+        cp = c.execute("SELECT * FROM coupons WHERE code=?", (coupon,)).fetchone() if coupon else None
+        if coupon and not cp: return jsonify(error="Invalid coupon"),400
+        if mode() == "secure":
+            if qty < 1 or qty > p["stock"]: return jsonify(error="Invalid quantity"),400
+            prior = c.execute("SELECT COALESCE(SUM(quantity),0) n FROM orders WHERE user_id=? AND product_id=? AND status!='cancelled'",(current_user(),pid)).fetchone()["n"]
+            if prior + qty > p["max_per_user"]: return jsonify(error="Per-customer purchase limit exceeded"),409
+            if coupon:
+                if cp["uses"] >= cp["max_uses"] or c.execute("SELECT 1 FROM coupon_redemptions WHERE coupon=? AND user_id=?",(coupon,current_user())).fetchone():
+                    return jsonify(error="Coupon already used or exhausted"),409
+            subtotal = p["price_cents"] * qty
+            discount = subtotal * cp["percent"] // 100 if cp else 0
+            total = subtotal-discount
+        else:
+            # Deliberately vulnerable: negative quantities and repeat coupon use are allowed.
+            subtotal = p["price_cents"] * qty
+            discount = subtotal * cp["percent"] // 100 if cp else 0
+            total = subtotal-discount
+        oid = uuid.uuid4().hex[:12]
+        c.execute("INSERT INTO orders(id,user_id,product_id,quantity,subtotal_cents,discount_cents,total_cents,coupon,status,payment_status) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  (oid,current_user(),pid,qty,subtotal,discount,total,coupon,"created","unpaid"))
+        if coupon and mode()=="secure":
+            c.execute("INSERT INTO coupon_redemptions(coupon,user_id,order_id) VALUES(?,?,?)",(coupon,current_user(),oid))
+            c.execute("UPDATE coupons SET uses=uses+1 WHERE code=?",(coupon,))
+        c.commit()
+    return jsonify(order_id=oid,
+                   **money_fields("subtotal", subtotal),
+                   **money_fields("discount", discount),
+                   **money_fields("total", total),
+                   status="created", payment_status="unpaid", mode=mode()), 201
+
+@app.post("/api/order/confirm")
+def confirm():
+    data = request.get_json(force=True)
+    oid = str(data.get("order_id",""))
+    with db() as c:
+        order = c.execute("SELECT * FROM orders WHERE id=? AND user_id=?",(oid,current_user())).fetchone()
+        if not order: return jsonify(error="Order not found"),404
+        if mode()=="secure" and order["payment_status"]!="paid":
+            return jsonify(error="Payment not completed"),409
+        c.execute("UPDATE orders SET status='confirmed' WHERE id=?",(oid,))
+        c.commit()
+    return jsonify(order_id=oid,status="confirmed",payment_status=order["payment_status"],
+                   note="Payment is simulated; no real payment is processed.",mode=mode())
+
+@app.post("/api/payment/simulate")
+def payment_simulate():
+    data=request.get_json(force=True); oid=str(data.get("order_id",""))
+    with db() as c:
+        order=c.execute("SELECT * FROM orders WHERE id=? AND user_id=?",(oid,current_user())).fetchone()
+        if not order:return jsonify(error="Order not found"),404
+        c.execute("UPDATE orders SET payment_status='paid' WHERE id=?",(oid,))
+        c.commit()
+    return jsonify(order_id=oid,payment_status="paid",note="Simulation only. No payment gateway is connected.")
+
+@app.post("/api/voucher/redeem")
+def voucher_redeem():
+    data=request.get_json(force=True); code=str(data.get("voucher","")); oid=str(data.get("order_id","manual-"+uuid.uuid4().hex[:6]))
+    try:
+        amount = parse_money(data, "amount", "amount_cents", "amount_unit", 50000)
+    except (InvalidOperation, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
+    if amount <= 0:
+        return jsonify(error="Amount must be greater than zero"), 400
+    if mode()=="secure":
+        # Serialize this lab's redemption and make balance check + debit atomic.
+        with LOCK, db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            v=c.execute("SELECT * FROM vouchers WHERE code=?",(code,)).fetchone()
+            if not v:return jsonify(error="Unknown voucher"),404
+            if v["redeemed"] or v["balance_cents"] < amount:
+                return jsonify(error="Voucher already redeemed or insufficient balance"),409
+            c.execute("UPDATE vouchers SET balance_cents=balance_cents-?, redeemed=1 WHERE code=? AND redeemed=0 AND balance_cents>=?",(amount,code,amount))
+            if c.total_changes < 1:return jsonify(error="Voucher unavailable"),409
+            c.execute("INSERT INTO voucher_uses(code,order_id,amount_cents) VALUES(?,?,?)",(code,oid,amount))
+            c.commit()
+            remaining = v["balance_cents"] - amount
+            return jsonify(status="redeemed", **money_fields("amount", amount),
+                           **money_fields("remaining", remaining), mode=mode())
+    # Deliberately vulnerable check-then-act sequence; the delay makes local race testing observable.
+    with db() as c:
+        v=c.execute("SELECT * FROM vouchers WHERE code=?",(code,)).fetchone()
+    if not v:return jsonify(error="Unknown voucher"),404
+    if v["balance_cents"] < amount:return jsonify(error="Insufficient balance"),409
+    time.sleep(0.25)
+    with db() as c:
+        c.execute("UPDATE vouchers SET balance_cents=balance_cents-? WHERE code=?",(amount,code))
+        c.execute("INSERT INTO voucher_uses(code,order_id,amount_cents) VALUES(?,?,?)",(code,oid,amount))
+        c.commit()
+    return jsonify(status="redeemed", **money_fields("amount", amount), mode=mode(),
+                   warning="Intentional race-condition exercise.")
+
+@app.post("/api/reset")
+def reset():
+    with db() as c:
+        c.execute("DELETE FROM orders"); c.execute("DELETE FROM coupon_redemptions"); c.execute("DELETE FROM voucher_uses")
+        c.execute("UPDATE coupons SET uses=0"); c.execute("UPDATE vouchers SET balance_cents=50000,redeemed=0")
+        c.commit()
+    return jsonify(status="reset",message="Lab data reset. Users and products retained.")
+
+@app.get("/health")
+def health(): return jsonify(status="ok",app="ShopLab",mode=mode())
+
+if __name__ == "__main__":
+    init_db()
+    app.run(host="0.0.0.0", port=5000, debug=False)
