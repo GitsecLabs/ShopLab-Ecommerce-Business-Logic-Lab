@@ -8,12 +8,35 @@ services:
       SHOPLAB_SECRET: "replace-this-local-lab-secret"
       SHOPLAB_MANAGER_URL: "http://docker-manager:8081"
       SHOPLAB_MANAGER_TOKEN: "${SHOPLAB_MANAGER_TOKEN:-local-only-change-me}"
+      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:-replace-with-a-long-random-gateway-secret}"
+      SHOPLAB_GATEWAY_URL: "http://127.0.0.1:5001"
     volumes:
       - shoplab_data:/app/data
     networks:
       - shoplab_app
     depends_on:
-      docker-manager:
+      gateway:
+    build: ./gateway
+    container_name: shoplab-gateway
+    ports:
+      - "127.0.0.1:5001:8080"
+    environment:
+      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:-replace-with-a-long-random-gateway-secret}"
+    networks:
+      - shoplab_app
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 96m
+    cpus: 0.50
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  docker-manager:
         condition: service_healthy
     restart: unless-stopped
 
