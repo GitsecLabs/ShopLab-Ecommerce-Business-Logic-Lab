@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, threading, time, hashlib, json, hmac, base64, urllib.request, urllib.error
+import os, sqlite3, uuid, threading, time, hashlib, json, hmac, base64, secrets, urllib.request, urllib.error
 from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
 
@@ -7,7 +7,11 @@ DATA_DIR = os.environ.get("SHOPLAB_DATA_DIR", os.path.join(APP_DIR, "data"))
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "shoplab.db")
 app = Flask(__name__)
-app.secret_key = os.environ.get("SHOPLAB_SECRET", "local-lab-only-change-me")
+_secret = os.environ.get("SHOPLAB_SECRET", "")
+if len(_secret) < 32:
+    raise RuntimeError("SHOPLAB_SECRET must be configured with at least 32 characters; refusing to start with an insecure default.")
+app.secret_key = _secret
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("SHOPLAB_COOKIE_SECURE", "0").lower() in ("1", "true", "yes"))
 LOCK = threading.Lock()
 
 def db():
@@ -64,6 +68,25 @@ def manager_request(path, method="GET", payload=None):
     except (urllib.error.URLError, TimeoutError):
         return {"error": "Docker manager is unavailable. Start Docker Desktop and the ShopLab Compose services."}, 503
 
+def csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": csrf_token}
+
+@app.before_request
+def protect_csrf():
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        expected = session.get("_csrf_token", "")
+        supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
+        if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+            return jsonify(error="CSRF token missing or invalid"), 400
+
 def mode():
     return session.get("mode", "vulnerable")
 
@@ -117,10 +140,6 @@ def money_fields(prefix, cents):
 def product(pid):
     with db() as c:
         return c.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-
-@app.before_request
-def setup():
-    init_db()
 
 @app.route("/")
 def index():
@@ -405,6 +424,7 @@ def add_training_clue_header(response):
 @app.get("/health")
 def health(): return jsonify(status="ok",app="ShopLab",mode=mode())
 
+init_db()
+
 if __name__ == "__main__":
-    init_db()
     app.run(host="0.0.0.0", port=5000, debug=False)
