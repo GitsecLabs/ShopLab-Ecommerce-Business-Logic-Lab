@@ -25,6 +25,10 @@ jobs:
         run: python -m compileall -q app.py docker-manager/manager.py gateway/gateway.py challenges/http-starter/server.py tests
       - name: Run manager API tests
         run: python -m unittest discover -s tests -v
+      - name: Verify ShopLab image excludes local secrets and runs non-root
+        run: |
+          docker build -t shoplab-image-check .
+          docker run --rm --entrypoint sh shoplab-image-check -c 'test ! -e /app/.env && test "$(id -u)" = "10001"'
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build approved images
