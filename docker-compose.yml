@@ -69,8 +69,6 @@ services:
     networks:
       - docker_api
     read_only: true
-    tmpfs:
-      - /var/run:rw,noexec,nosuid,size=1m
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
