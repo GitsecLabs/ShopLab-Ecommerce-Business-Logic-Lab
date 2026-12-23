@@ -1,0 +1,28 @@
+name: ShopLab Docker manager checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [ctf-bilingual-upgrade]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r docker-manager/requirements.txt
+      - name: Compile Python files
+        run: python -m compileall -q app.py docker-manager/manager.py challenges/http-starter/server.py tests
+      - name: Run manager API tests
+        run: python -m unittest discover -s tests -v
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build approved images
+        run: docker compose --profile images build shoplab docker-manager challenge-image
