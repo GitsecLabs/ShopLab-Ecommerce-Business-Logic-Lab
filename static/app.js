@@ -40,3 +40,72 @@ async function request(path,body){const out=document.getElementById('output'),st
 async function runRace(){if(document.getElementById('exercise').value!=='race'){document.getElementById('status').textContent='Select the race exercise first';return;}const base=JSON.parse(document.getElementById('body').value);base.amount_unit=document.getElementById('money-unit').value;const a={...base,order_id:'parallel-A'},b={...base,order_id:'parallel-B'};const out=document.getElementById('output');document.getElementById('status').textContent='Sending concurrently…';const results=await Promise.all([fetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)}),fetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})]);const payload=[];for(let i=0;i<results.length;i++)payload.push({request:i?'parallel-B':'parallel-A',http_status:results[i].status,response:await results[i].json()});document.getElementById('status').textContent='Two responses received';out.textContent=JSON.stringify(payload,null,2);}
 async function resetLab(){const r=await fetch('/api/reset',{method:'POST'});const d=await r.json();document.getElementById('status').textContent='Reset complete';document.getElementById('output').textContent=JSON.stringify(d,null,2);}
 loadPreset();
+
+
+// Lightweight bilingual interface. Challenge payloads and API routes stay unchanged.
+const shopLabTranslations = {
+ en: {},
+ fr: {
+  'Business Logic Security Playground':'Laboratoire de sécurité métier',
+  'LOCAL TRAINING ENVIRONMENT':'ENVIRONNEMENT DE FORMATION LOCAL',
+  'Break the business logic.':'Comprends et teste la logique métier.',
+  'Fix it like a defender.':'Corrige-la comme un défenseur.',
+  'A safe, intentionally vulnerable e-commerce playground. Intercept requests with Burp Suite, test the rules, then switch to Secure Mode and compare.':'Un laboratoire e-commerce volontairement vulnérable. Intercepte les requêtes avec Burp Suite, teste les règles, puis passe en mode sécurisé pour comparer.',
+  'Explore the labs':'Explorer les labs', 'Reset lab data':'Réinitialiser les données',
+  'YOUR TEST IDENTITY':'TON IDENTITÉ DE TEST', 'Customer account · isolated database':'Compte client · base de données isolée',
+  'Switch account':'Changer de compte', 'Both accounts use password:':'Les deux comptes utilisent le mot de passe :',
+  '⚠ Lab safety':'⚠ Sécurité du laboratoire',
+  'Local-only practice. No real money, payment gateway, shipping, or external services are connected.':'Exercice local uniquement. Aucun argent réel, paiement, livraison ou service externe.',
+  'PRACTICE MODULES':'MODULES D’ENTRAÎNEMENT', 'Five attack surfaces':'Cinq surfaces d’attaque',
+  'Use browser DevTools or Burp Repeater':'Utilise DevTools ou Burp Repeater',
+  'Price & quantity tampering':'Modification du prix et de la quantité',
+  'Can the client dictate the product price or submit an invalid quantity?':'Le client peut-il imposer un prix ou envoyer une quantité invalide ?',
+  'Open test console →':'Ouvrir la console →', 'Coupon abuse':'Abus de coupons',
+  'Can a single-use discount be redeemed repeatedly?':'Une réduction à usage unique peut-elle être réutilisée ?',
+  'Workflow bypass':'Contournement du processus',
+  'Can an unpaid order move directly to confirmed?':'Une commande non payée peut-elle être confirmée ?',
+  'Race conditions':'Conditions de concurrence',
+  'Can two simultaneous requests redeem one voucher twice?':'Deux requêtes simultanées peuvent-elles utiliser deux fois le même bon ?',
+  'Purchase-limit bypass':'Contournement de la limite d’achat',
+  'Can a customer exceed the maximum units across orders?':'Un client peut-il dépasser la limite d’achat sur plusieurs commandes ?',
+  'INTERACTIVE REQUEST BUILDER':'CONSTRUCTEUR DE REQUÊTES', 'Send a lab request':'Envoyer une requête de test',
+  'Same API endpoints used by Burp':'Mêmes points d’accès API que Burp',
+  'Exercise':'Exercice', 'Endpoint':'Point d’accès', 'JSON body':'Corps JSON',
+  'Send request':'Envoyer la requête', 'Send two in parallel':'Envoyer deux requêtes en parallèle',
+  'Server response':'Réponse du serveur', 'Learning note':'Note pédagogique',
+  'SEEDED CATALOG':'CATALOGUE DE TEST', 'Test products':'Produits de test',
+  'Fictional prices · no checkout gateway':'Prix fictifs · aucun paiement réel',
+  'LOCAL DATABASE':'BASE DE DONNÉES LOCALE', 'Recent test orders':'Commandes de test récentes',
+  'Current account':'Compte actuel', 'No orders yet. Create one through the request builder.':'Aucune commande. Crée-en une avec le constructeur de requêtes.',
+  'Researcher mindset:':'Réflexe de chercheur :',
+  'a suspicious HTTP response is a lead, not proof. Verify the persisted state and business impact. Document baseline, modified request, server response, and final state.':'une réponse HTTP suspecte est une piste, pas une preuve. Vérifie les données enregistrées et l’impact métier. Documente la requête initiale, la requête modifiée, la réponse et l’état final.',
+  'Local security training · No real transactions':'Formation locale en sécurité · Aucune transaction réelle',
+  'More security challenges coming':'De nouveaux défis de sécurité arrivent',
+  'Built on the existing ShopLab labs':'Construits à partir des labs ShopLab existants',
+  'Guided challenges with hints, flags and explanations are planned for the next phase.':'Des défis guidés avec indices, flags et explications sont prévus pour la prochaine étape.',
+  'Practice authorization checks and API trust boundaries in controlled exercises.':'Entraîne-toi à vérifier les autorisations et les limites de confiance des API.',
+  'A challenge scoreboard and per-player progress will be added after the challenge engine.':'Un classement et le suivi des joueurs seront ajoutés après le moteur de défis.'
+ }
+};
+function applyLanguage(lang){
+ const dict=shopLabTranslations[lang]||shopLabTranslations.en;
+ document.documentElement.lang=lang;
+ document.querySelectorAll('body *').forEach(el=>{
+  if(el.children.length===0 && el.textContent.trim()){
+   const original=el.dataset.enText || el.textContent.trim();
+   if(!el.dataset.enText) el.dataset.enText=original;
+   el.textContent=lang==='fr'?(dict[original]||original):original;
+  }
+ });
+ const toggle=document.getElementById('language-toggle');
+ if(toggle) toggle.textContent=lang==='fr'?'EN':'FR';
+ try{localStorage.setItem('shoplab-language',lang)}catch(e){}
+}
+function toggleLanguage(){
+ const current=document.documentElement.lang||'en';
+ applyLanguage(current==='fr'?'en':'fr');
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ let saved='en'; try{saved=localStorage.getItem('shoplab-language')||'en'}catch(e){}
+ applyLanguage(saved);
+});
