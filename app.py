@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, threading, time, hashlib, json, urllib.request, urllib.error
+import os, sqlite3, uuid, threading, time, hashlib, json, hmac, base64, urllib.request, urllib.error
 from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
 
@@ -327,6 +327,24 @@ def start_lab_environment():
         "user_id": str(current_user()), "challenge_id": challenge_id
     })
     return jsonify(result), status
+
+@app.post("/api/environments/access")
+def access_lab_environment():
+    # Short-lived signed capability for the localhost gateway.
+    secret = os.environ.get("SHOPLAB_GATEWAY_SECRET", "")
+    if len(secret) < 32:
+        return jsonify(error="Configure SHOPLAB_GATEWAY_SECRET with at least 32 characters"), 503
+    result, status = manager_request("/v1/environments/" + str(current_user()))
+    if status != 200:
+        return jsonify(result), status
+    env = next((item for item in result.get("environments", []) if item.get("challenge_id") == "web-starter" and item.get("status") == "running"), None)
+    if not env:
+        return jsonify(error="Launch the HTTP Starter Target first"), 409
+    claims = {"uid": str(current_user()), "cid": "web-starter", "exp": int(time.time()) + 600}
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode().rstrip("=")
+    signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    url = os.environ.get("SHOPLAB_GATEWAY_URL", "http://127.0.0.1:5001")
+    return jsonify(url=url + "/lab/" + payload + "." + signature + "/"), 200
 
 @app.get("/api/environments")
 def get_lab_environments():
