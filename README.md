@@ -169,7 +169,7 @@ ShopLab now includes a separate Docker manager for one starter target. The Flask
    ~~~powershell
    docker compose up --build -d
    ~~~
-5. Open http://127.0.0.1:5000, choose Alice or Bob, then select **Launch lab** in the isolated Docker section.
+6. Open `http://127.0.0.1:5000`, choose Alice or Bob, select **Launch lab**, then **Open target**. The gateway is available only on this computer.
 
 Stop a player's lab from the same section. To stop all ShopLab services:
 ~~~powershell
