@@ -231,41 +231,79 @@ def coupon_apply():
 @app.post("/api/checkout")
 def checkout():
     data = request.get_json(force=True)
-    pid = int(data.get("product_id",101))
-    qty = int(data.get("quantity",1))
-    p = product(pid)
-    if not p: return jsonify(error="Unknown product"),404
-    coupon = str(data.get("coupon","")).upper() or None
+    try:
+        pid = int(data.get("product_id", 101))
+        qty = int(data.get("quantity", 1))
+    except (TypeError, ValueError):
+        return jsonify(error="Product ID and quantity must be integers"), 400
+    coupon = str(data.get("coupon", "")).strip().upper() or None
+    if coupon and len(coupon) > 64:
+        return jsonify(error="Coupon code is too long"), 400
+
+    secure_mode = mode() == "secure"
     with db() as c:
+        # Serialize secure checkout validation and writes. This prevents two
+        # concurrent requests from both passing cumulative limits or coupon checks.
+        if secure_mode:
+            c.execute("BEGIN IMMEDIATE")
+
+        p = c.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+        if not p:
+            return jsonify(error="Unknown product"), 404
         cp = c.execute("SELECT * FROM coupons WHERE code=?", (coupon,)).fetchone() if coupon else None
-        if coupon and not cp: return jsonify(error="Invalid coupon"),400
-        if mode() == "secure":
-            if qty < 1 or qty > p["stock"]: return jsonify(error="Invalid quantity"),400
-            prior = c.execute("SELECT COALESCE(SUM(quantity),0) n FROM orders WHERE user_id=? AND product_id=? AND status!='cancelled'",(current_user(),pid)).fetchone()["n"]
-            if prior + qty > p["max_per_user"]: return jsonify(error="Per-customer purchase limit exceeded"),409
+        if coupon and not cp:
+            return jsonify(error="Invalid coupon"), 400
+
+        if secure_mode:
+            if qty < 1 or qty > p["stock"]:
+                return jsonify(error="Invalid quantity"), 400
+            prior = c.execute(
+                "SELECT COALESCE(SUM(quantity),0) n FROM orders WHERE user_id=? AND product_id=? AND status!='cancelled'",
+                (current_user(), pid)
+            ).fetchone()["n"]
+            if prior + qty > p["max_per_user"]:
+                return jsonify(error="Per-customer purchase limit exceeded"), 409
             if coupon:
-                if cp["uses"] >= cp["max_uses"] or c.execute("SELECT 1 FROM coupon_redemptions WHERE coupon=? AND user_id=?",(coupon,current_user())).fetchone():
-                    return jsonify(error="Coupon already used or exhausted"),409
+                used = c.execute(
+                    "SELECT 1 FROM coupon_redemptions WHERE coupon=? AND user_id=?",
+                    (coupon, current_user())
+                ).fetchone()
+                if cp["uses"] >= cp["max_uses"] or used:
+                    return jsonify(error="Coupon already used or exhausted"), 409
             subtotal = p["price_cents"] * qty
             discount = subtotal * cp["percent"] // 100 if cp else 0
-            total = subtotal-discount
+            total = subtotal - discount
         else:
             # Deliberately vulnerable: negative quantities and repeat coupon use are allowed.
             subtotal = p["price_cents"] * qty
             discount = subtotal * cp["percent"] // 100 if cp else 0
-            total = subtotal-discount
+            total = subtotal - discount
+
         oid = uuid.uuid4().hex[:12]
-        c.execute("INSERT INTO orders(id,user_id,product_id,quantity,subtotal_cents,discount_cents,total_cents,coupon,status,payment_status) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                  (oid,current_user(),pid,qty,subtotal,discount,total,coupon,"created","unpaid"))
-        if coupon and mode()=="secure":
-            c.execute("INSERT INTO coupon_redemptions(coupon,user_id,order_id) VALUES(?,?,?)",(coupon,current_user(),oid))
-            c.execute("UPDATE coupons SET uses=uses+1 WHERE code=?",(coupon,))
+        c.execute(
+            "INSERT INTO orders(id,user_id,product_id,quantity,subtotal_cents,discount_cents,total_cents,coupon,status,payment_status) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (oid, current_user(), pid, qty, subtotal, discount, total, coupon, "created", "unpaid")
+        )
+        if coupon and secure_mode:
+            c.execute(
+                "INSERT INTO coupon_redemptions(coupon,user_id,order_id) VALUES(?,?,?)",
+                (coupon, current_user(), oid)
+            )
+            updated = c.execute(
+                "UPDATE coupons SET uses=uses+1 WHERE code=? AND uses < max_uses",
+                (coupon,)
+            )
+            if updated.rowcount != 1:
+                return jsonify(error="Coupon already used or exhausted"), 409
         c.commit()
-    return jsonify(order_id=oid,
-                   **money_fields("subtotal", subtotal),
-                   **money_fields("discount", discount),
-                   **money_fields("total", total),
-                   status="created", payment_status="unpaid", mode=mode()), 201
+
+    return jsonify(
+        order_id=oid,
+        **money_fields("subtotal", subtotal),
+        **money_fields("discount", discount),
+        **money_fields("total", total),
+        status="created", payment_status="unpaid", mode=mode()
+    ), 201
 
 @app.post("/api/order/confirm")
 def confirm():
