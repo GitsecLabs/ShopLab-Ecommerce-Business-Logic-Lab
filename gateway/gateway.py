@@ -27,6 +27,8 @@ def verify(token):
     try:
         raw = payload + "=" * (-len(payload) % 4)
         claims = json.loads(base64.urlsafe_b64decode(raw.encode()))
+        if not isinstance(claims, dict):
+            abort(403)
         expiry = int(claims.get("exp", 0))
     except (ValueError, TypeError, json.JSONDecodeError):
         abort(403)
