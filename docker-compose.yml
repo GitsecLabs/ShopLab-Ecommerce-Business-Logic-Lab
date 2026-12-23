@@ -33,6 +33,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 192m
+    cpus: 0.50
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -69,6 +74,10 @@ services:
     networks:
       - docker_api
     read_only: true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 64m
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
@@ -85,5 +94,6 @@ volumes:
 
 networks:
   shoplab_app:
+    internal: true
   docker_api:
     internal: true
