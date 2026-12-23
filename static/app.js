@@ -168,7 +168,7 @@ async function refreshLabEnvironment(){
   if(!response.ok)throw new Error(data.error||'Manager unavailable');
   const env=(data.environments||[]).find(item=>item.challenge_id==='web-starter');
   if(env){environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');const open=document.getElementById('environment-open');if(open)open.disabled=env.status!=='running';}
-  else environmentMessage('No active environment for this demo account.',false);
+  else {environmentMessage('No active environment for this demo account.',false);const open=document.getElementById('environment-open');if(open)open.disabled=true;}
  }catch(error){environmentMessage(error.message,false);}
 }
 async function startLabEnvironment(){
