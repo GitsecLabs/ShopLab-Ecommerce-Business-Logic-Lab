@@ -167,7 +167,7 @@ async function refreshLabEnvironment(){
   const response=await fetch('/api/environments'); const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Manager unavailable');
   const env=(data.environments||[]).find(item=>item.challenge_id==='web-starter');
-  if(env)environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');
+  if(env){environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');const open=document.getElementById('environment-open');if(open)open.disabled=env.status!=='running';}
   else environmentMessage('No active environment for this demo account.',false);
  }catch(error){environmentMessage(error.message,false);}
 }
@@ -177,8 +177,11 @@ async function startLabEnvironment(){
   const response=await fetch('/api/environments/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not start the lab');
-  environmentMessage('Running · '+data.container_id+' · private Docker network only',true);
+  environmentMessage('Running · '+data.container_id+' · private network + localhost gateway',true);const open=document.getElementById('environment-open');if(open)open.disabled=false;
  }catch(error){environmentMessage(error.message,false);}
+}
+async function openLabEnvironment(){
+ try{const response=await fetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.open(data.url,'_blank','noopener');}catch(error){environmentMessage(error.message,true);}
 }
 async function stopLabEnvironment(){
  environmentMessage('Stopping your lab…',true);
@@ -186,7 +189,7 @@ async function stopLabEnvironment(){
   const response=await fetch('/api/environments/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not stop the lab');
-  environmentMessage('Lab stopped. Its container and private network were removed.',false);
+  environmentMessage('Lab stopped. Its container and private network were removed.',false);const open=document.getElementById('environment-open');if(open)open.disabled=true;
  }catch(error){environmentMessage(error.message,true);}
 }
 document.addEventListener('DOMContentLoaded',refreshLabEnvironment);
