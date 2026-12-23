@@ -31,7 +31,7 @@ class DockerManagerApiTests(unittest.TestCase):
     def test_invalid_user_identifier_is_rejected(self):
         response = self.client.get(
             "/v1/environments/../../root",
-            headers={"Authorization": "Bearer unit-test-secret"},
+            headers={"Authorization": "Bearer unit-test-manager-secret-" + ("x" * 40)},
         )
         self.assertIn(response.status_code, (400, 404))
 
