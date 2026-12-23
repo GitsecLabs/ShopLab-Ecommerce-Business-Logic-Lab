@@ -99,9 +99,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - docker_api
-    read_only: true
-    tmpfs:
-      - /usr/local/etc/haproxy:rw,noexec,nosuid,size=1m
     cap_drop:
       - ALL
     pids_limit: 64
