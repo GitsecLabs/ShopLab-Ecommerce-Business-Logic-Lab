@@ -11,23 +11,17 @@ A deliberately vulnerable, local-only training app for five business-logic class
 
 ## Start (Docker Desktop)
 1. Install Docker Desktop and start its Linux engine.
-2. Extract this project.
-3. In PowerShell, open the extracted `shoplab` directory.
-4. Run:
-   ```powershell
-   docker compose up --build
-   ```
+2. In PowerShell, open the project directory and create `.env` from the example: `Copy-Item .env.example .env`.
+3. Replace the three example secrets in `.env` with independently generated random values (at least 32 characters each). Do not commit `.env` or share its contents.
+4. Run `docker compose up --build -d`.
 5. Open `http://127.0.0.1:5000`.
-6. Login as `alice` or `bob`; password: `labpass`.
+6. Login as `alice` or `bob`; password: `labpass`. These are demo identities, not real user accounts.
 
 Stop:
 ```powershell
 docker compose down
 ```
-Reset lab data:
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:5000/api/reset
-```
+Reset lab data with the **Reset lab data** button in the ShopLab page. State-changing requests require a session CSRF token; a bare PowerShell POST is intentionally rejected.
 
 ## Run without Docker
 ```powershell
@@ -64,7 +58,9 @@ API responses retain the exact integer `*_cents` fields for technical testing an
 
 For Burp Suite, keep the `price_unit` / `amount_unit` field with the amount so the server knows how to interpret the number. This is intentionally explicit: `10` dollars and `10` cents are different values.
 
-## Burp Suite
+## CSRF protection and Burp Suite
+The browser interface sends a session-bound `X-CSRF-Token` header on state-changing requests. When replaying a POST in Burp, keep that header from the captured request. A request without a valid token is rejected.
+
 1. Configure Firefox proxy to `127.0.0.1:8080` if Burp Proxy listener is on port 8080.
 2. Open the ShopLab page through Firefox.
 3. Use the app and capture requests to `/api/...`.
