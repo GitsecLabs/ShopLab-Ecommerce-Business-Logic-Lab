@@ -160,11 +160,12 @@ ShopLab now includes a separate Docker manager for one starter target. The Flask
    ~~~powershell
    py -c "import secrets; print(secrets.token_urlsafe(48))"
    ~~~
-3. Build the approved starter target image:
+3. Add `SHOPLAB_GATEWAY_SECRET` to `.env` with a random value of at least 32 characters. Generate one with `py -c "import secrets; print(secrets.token_urlsafe(48))"`.
+4. Build the approved starter target image:
    ~~~powershell
    docker compose --profile images build challenge-image
    ~~~
-4. Start ShopLab, its manager, and the restricted socket proxy:
+5. Start ShopLab, its manager, the restricted socket proxy, and the local gateway:
    ~~~powershell
    docker compose up --build -d
    ~~~
@@ -184,9 +185,11 @@ docker compose down
 - Repeated launches reuse the player's existing container. Stopping removes the container and its private network.
 - A maximum of three running managed labs is enforced per demo user.
 
-### Current limitation — no browser gateway yet
+### Local browser gateway (experimental)
 
-The first manager milestone can create, inspect, and stop isolated containers. The target has **no public port** and is not yet reachable from the player's browser. A per-player authenticated reverse proxy / gateway is a separate next milestone. The UI states this clearly; it does not expose Docker container IPs as if they were public URLs.
+The gateway is bound to `127.0.0.1:5001` only. It receives no Docker socket. When a target starts, the manager attaches this trusted gateway container to that target's private network; when the target stops, it disconnects the gateway before deleting the network. The gateway validates a signed HMAC capability issued by the Flask app, checks its 10-minute expiry, and routes only to the fixed `web-starter` target for the identity in that token. Target container ports are not published and container IPs are not returned to the browser.
+
+Set `SHOPLAB_GATEWAY_SECRET` in `.env` to a random value of at least 32 characters. The app and gateway share this secret. The access URL is a bearer capability: do not share it. The gateway is trusted and can reach active private target networks while attached. This is a local development bridge, **not production multi-tenant authentication**. Alice/Bob remain demo identities; tokens are not bound to real accounts. Keep the entire stack on localhost and do not deploy it publicly.
 
 ### Security boundary
 
