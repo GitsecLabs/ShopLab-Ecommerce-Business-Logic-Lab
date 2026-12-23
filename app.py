@@ -294,6 +294,7 @@ def checkout():
                 (coupon,)
             )
             if updated.rowcount != 1:
+                c.rollback()
                 return jsonify(error="Coupon already used or exhausted"), 409
         c.commit()
 
