@@ -13,7 +13,8 @@ A deliberately vulnerable, local-only training app for five business-logic class
 1. Install Docker Desktop and start its Linux engine.
 2. In PowerShell, open the project directory and create `.env` from the example: `Copy-Item .env.example .env`.
 3. Replace the three example secrets in `.env` with independently generated random values (at least 32 characters each). Do not commit `.env` or share its contents.
-4. Run `docker compose up --build -d`.
+4. On startup, a one-shot permissions helper adjusts ownership of the existing `shoplab_data` volume for the non-root app user. It preserves the SQLite database; do not use `docker compose down -v`.
+5. Run `docker compose up --build -d`.
 5. Open `http://127.0.0.1:5000`.
 6. Select Alice or Bob. These are demo identities, not real password-protected accounts.
 
