@@ -109,3 +109,35 @@ document.addEventListener('DOMContentLoaded',()=>{
  let saved='en'; try{saved=localStorage.getItem('shoplab-language')||'en'}catch(e){}
  applyLanguage(saved);
 });
+
+
+// CTF challenge browser and per-demo-user flag scoring.
+async function loadCtfChallenges(){
+ const host=document.getElementById('ctf-challenges'); if(!host)return;
+ try{
+  const response=await fetch('/api/ctf/challenges'); const data=await response.json();
+  document.getElementById('ctf-score').textContent=data.score;
+  host.replaceChildren();
+  data.challenges.forEach(ch=>{
+   const card=document.createElement('article'); card.className='ctf-card';
+   const tag=document.createElement('span'); tag.className='tag'; tag.textContent=ch.category+' · '+ch.difficulty;
+   const title=document.createElement('h3'); title.textContent=ch.title;
+   const desc=document.createElement('p'); desc.textContent=ch.description;
+   const points=document.createElement('p'); points.className='ctf-points'; points.textContent=ch.points+' points';
+   const hint=document.createElement('button'); hint.className='secondary'; hint.type='button'; hint.textContent='Show hint';
+   const hintText=document.createElement('p'); hintText.className='ctf-hint'; hintText.hidden=true;
+   hint.addEventListener('click',async()=>{const r=await fetch('/api/ctf/hint/'+encodeURIComponent(ch.id));const d=await r.json();hintText.textContent=d.hint;hintText.hidden=false;});
+   const input=document.createElement('input'); input.placeholder='SHOPLAB{your_flag}'; input.setAttribute('aria-label','Flag for '+ch.title); input.disabled=!!ch.solved;
+   const submit=document.createElement('button'); submit.className='button'; submit.type='button'; submit.textContent=ch.solved?'Solved ✓':'Submit flag'; submit.disabled=!!ch.solved;
+   submit.addEventListener('click',async()=>{
+    const r=await fetch('/api/ctf/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:ch.id,flag:input.value})});
+    const result=await r.json(); const feedback=document.getElementById('ctf-feedback');
+    feedback.textContent=result.message||result.error||'Request complete';
+    if(r.ok)loadCtfChallenges();
+   });
+   const controls=document.createElement('div'); controls.className='ctf-controls'; controls.append(input,submit);
+   card.append(tag,title,desc,points,hint,hintText,controls); host.append(card);
+  });
+ }catch(e){host.textContent='Could not load challenges. Check the server and try again.';}
+}
+document.addEventListener('DOMContentLoaded',loadCtfChallenges);
