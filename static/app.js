@@ -84,7 +84,17 @@ const shopLabTranslations = {
   'Built on the existing ShopLab labs':'Construits à partir des labs ShopLab existants',
   'Guided challenges with hints, flags and explanations are planned for the next phase.':'Des défis guidés avec indices, flags et explications sont prévus pour la prochaine étape.',
   'Practice authorization checks and API trust boundaries in controlled exercises.':'Entraîne-toi à vérifier les autorisations et les limites de confiance des API.',
-  'A challenge scoreboard and per-player progress will be added after the challenge engine.':'Un classement et le suivi des joueurs seront ajoutés après le moteur de défis.'
+  'A challenge scoreboard and per-player progress will be added after the challenge engine.':'Un classement et le suivi des joueurs seront ajoutés après le moteur de défis.',
+  'Your private lab environment':'Ton environnement de lab privé',
+  'ONE PLAYER · ONE CONTAINER':'UN JOUEUR · UN CONTENEUR',
+  'Start a private HTTP target for the selected demo identity. Each player gets a separate container and an internal-only Docker network.':'Lance une cible HTTP privée pour le compte de démonstration choisi. Chaque joueur reçoit son propre conteneur et un réseau Docker interne.',
+  'HTTP Starter Target':'Cible HTTP de démarrage',
+  'Beginner · 128 MB RAM · 0.5 CPU · no public port':'Débutant · 128 Mo RAM · 0,5 CPU · aucun port public',
+  'Checking environment…':'Vérification de l’environnement…',
+  'Launch lab':'Lancer le lab',
+  'Stop lab':'Arrêter le lab',
+  'The container is isolated and starts without public access. A browser gateway / reverse proxy will be added in a later step before players can interact with its HTTP service.':'Le conteneur est isolé et sans accès public. Une passerelle / un reverse proxy sera ajouté avant de permettre aux joueurs d’utiliser son service HTTP.',
+  'No active environment for this demo account.':'Aucun environnement actif pour ce compte de démonstration.'
  }
 };
 function applyLanguage(lang){
