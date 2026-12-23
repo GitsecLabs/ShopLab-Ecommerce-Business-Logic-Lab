@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, threading, time, hashlib
+import os, sqlite3, uuid, threading, time, hashlib, json, urllib.request, urllib.error
 from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
 
@@ -45,6 +45,24 @@ def init_db():
         c.execute("INSERT OR IGNORE INTO coupons VALUES('STACK10',10,100,0,1)")
         c.execute("INSERT OR IGNORE INTO vouchers VALUES('GIFT-500',50000,0)")
         c.commit()
+
+def manager_request(path, method="GET", payload=None):
+    base = os.environ.get("SHOPLAB_MANAGER_URL", "http://docker-manager:8081").rstrip("/")
+    token = os.environ.get("SHOPLAB_MANAGER_TOKEN", "")
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        base + path, data=body, method=method,
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as response:
+            return json.loads(response.read().decode("utf-8")), response.status
+    except urllib.error.HTTPError as exc:
+        try: detail = json.loads(exc.read().decode("utf-8"))
+        except Exception: detail = {"error": "Docker manager rejected the request"}
+        return detail, exc.code
+    except (urllib.error.URLError, TimeoutError):
+        return {"error": "Docker manager is unavailable. Start Docker Desktop and the ShopLab Compose services."}, 503
 
 def mode():
     return session.get("mode", "vulnerable")
@@ -298,6 +316,33 @@ def reset():
         c.execute("UPDATE coupons SET uses=0"); c.execute("UPDATE vouchers SET balance_cents=50000,redeemed=0")
         c.commit()
     return jsonify(status="reset",message="Lab data reset. Users and products retained.")
+
+@app.post("/api/environments/start")
+def start_lab_environment():
+    data = request.get_json(silent=True) or {}
+    challenge_id = str(data.get("challenge_id", ""))
+    if challenge_id != "web-starter":
+        return jsonify(error="Unknown challenge environment"), 400
+    result, status = manager_request("/v1/environments/start", "POST", {
+        "user_id": str(current_user()), "challenge_id": challenge_id
+    })
+    return jsonify(result), status
+
+@app.get("/api/environments")
+def get_lab_environments():
+    result, status = manager_request("/v1/environments/" + str(current_user()))
+    return jsonify(result), status
+
+@app.post("/api/environments/stop")
+def stop_lab_environment():
+    data = request.get_json(silent=True) or {}
+    challenge_id = str(data.get("challenge_id", ""))
+    if challenge_id != "web-starter":
+        return jsonify(error="Unknown challenge environment"), 400
+    result, status = manager_request(
+        "/v1/environments/" + str(current_user()) + "/" + challenge_id, "DELETE"
+    )
+    return jsonify(result), status
 
 @app.get("/api/ctf/challenges")
 def ctf_challenges():
