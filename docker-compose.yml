@@ -10,13 +10,30 @@ services:
       SHOPLAB_GATEWAY_URL: "http://127.0.0.1:5001"
     volumes:
       - shoplab_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.75
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     networks:
       - shoplab_app
     depends_on:
       docker-manager:
         condition: service_healthy
       gateway:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
   gateway:
@@ -36,6 +53,12 @@ services:
     cpus: 0.50
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
   ingress:
@@ -50,8 +73,10 @@ services:
       - shoplab_app
       - shoplab_ingress
     depends_on:
-      - shoplab
-      - gateway
+      shoplab:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
