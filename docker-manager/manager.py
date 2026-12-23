@@ -62,6 +62,10 @@ def start_environment():
     if existing:
         if existing.status != "running":
             existing.start()
+        try:
+            client.networks.get(names(user_id, challenge_id)[1]).connect(client.containers.get("shoplab-gateway"), aliases=["shoplab-gateway"])
+        except APIError:
+            pass  # Already attached; the manager remains the only network controller.
         return jsonify(status="running", challenge_id=challenge_id,
                        container_id=existing.short_id, internal_host=existing.name,
                        internal_port=CHALLENGES[challenge_id]["port"], reused=True)
