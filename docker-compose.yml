@@ -15,7 +15,13 @@ services:
     networks:
       - shoplab_app
     depends_on:
+      docker-manager:
+        condition: service_healthy
       gateway:
+        condition: service_started
+    restart: unless-stopped
+
+  gateway:
     build: ./gateway
     container_name: shoplab-gateway
     ports:
@@ -34,10 +40,6 @@ services:
     cpus: 0.50
     security_opt:
       - no-new-privileges:true
-    restart: unless-stopped
-
-  docker-manager:
-        condition: service_healthy
     restart: unless-stopped
 
   docker-manager:
