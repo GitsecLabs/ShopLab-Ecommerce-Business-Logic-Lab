@@ -96,6 +96,9 @@ def start_environment():
             restart_policy={"Name": "no"},
         )
         container.start()
+        # The trusted localhost gateway joins only active target networks.
+        gateway = client.containers.get("shoplab-gateway")
+        network.connect(gateway, aliases=["shoplab-gateway"])
     except Exception:
         network.remove()
         raise
@@ -125,12 +128,17 @@ def stop_environment(user_id, challenge_id):
         return jsonify(error="Invalid user or challenge"), 400
     client = docker_client()
     container = find_environment(client, user_id, challenge_id)
-    if container:
-        container.stop(timeout=3)
-        container.remove()
     _, network_name = names(user_id, challenge_id)
     try:
-        client.networks.get(network_name).remove()
+        network = client.networks.get(network_name)
+        if container:
+            try:
+                network.disconnect(client.containers.get("shoplab-gateway"), force=True)
+            except (NotFound, APIError):
+                pass
+            container.stop(timeout=3)
+            container.remove()
+        network.remove()
     except NotFound:
         pass
     return jsonify(status="stopped", challenge_id=challenge_id)
