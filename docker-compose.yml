@@ -5,10 +5,10 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
     environment:
-      SHOPLAB_SECRET: "replace-this-local-lab-secret"
+      SHOPLAB_SECRET: "${SHOPLAB_SECRET:?Set SHOPLAB_SECRET in .env}"
       SHOPLAB_MANAGER_URL: "http://docker-manager:8081"
-      SHOPLAB_MANAGER_TOKEN: "${SHOPLAB_MANAGER_TOKEN:-local-only-change-me}"
-      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:-replace-with-a-long-random-gateway-secret}"
+      SHOPLAB_MANAGER_TOKEN: "${SHOPLAB_MANAGER_TOKEN:?Set SHOPLAB_MANAGER_TOKEN in .env}"
+      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:?Set SHOPLAB_GATEWAY_SECRET in .env}"
       SHOPLAB_GATEWAY_URL: "http://127.0.0.1:5001"
     volumes:
       - shoplab_data:/app/data
@@ -27,7 +27,7 @@ services:
     ports:
       - "127.0.0.1:5001:8080"
     environment:
-      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:-replace-with-a-long-random-gateway-secret}"
+      SHOPLAB_GATEWAY_SECRET: "${SHOPLAB_GATEWAY_SECRET:?Set SHOPLAB_GATEWAY_SECRET in .env}"
     networks:
       - shoplab_app
     read_only: true
@@ -47,7 +47,7 @@ services:
     container_name: shoplab-docker-manager
     environment:
       DOCKER_HOST: "tcp://docker-socket-proxy:2375"
-      SHOPLAB_MANAGER_TOKEN: "${SHOPLAB_MANAGER_TOKEN:-local-only-change-me}"
+      SHOPLAB_MANAGER_TOKEN: "${SHOPLAB_MANAGER_TOKEN:?Set SHOPLAB_MANAGER_TOKEN in .env}"
     expose:
       - "8081"
     networks:
