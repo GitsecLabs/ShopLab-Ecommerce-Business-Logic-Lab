@@ -53,6 +53,7 @@ services:
       - docker_api
     depends_on:
       - docker-socket-proxy
+      - gateway
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
