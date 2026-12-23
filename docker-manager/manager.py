@@ -135,11 +135,11 @@ def stop_environment(user_id, challenge_id):
     _, network_name = names(user_id, challenge_id)
     try:
         network = client.networks.get(network_name)
+        try:
+            network.disconnect(client.containers.get("shoplab-gateway"), force=True)
+        except (NotFound, APIError):
+            pass
         if container:
-            try:
-                network.disconnect(client.containers.get("shoplab-gateway"), force=True)
-            except (NotFound, APIError):
-                pass
             container.stop(timeout=3)
             container.remove()
         network.remove()
