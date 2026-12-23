@@ -1,4 +1,5 @@
 import os, sqlite3, uuid, threading, time, hashlib, json, hmac, base64, secrets, urllib.request, urllib.error
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
 
@@ -14,14 +15,26 @@ app.secret_key = _secret
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("SHOPLAB_COOKIE_SECURE", "0").lower() in ("1", "true", "yes"))
 LOCK = threading.Lock()
 
+@contextmanager
 def db():
-    con = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
+    # Each request gets its own connection; always close it to avoid leaking
+    # SQLite file descriptors under repeated API traffic.
+    con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
-    return con
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
 def init_db():
     with db() as c:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA synchronous=NORMAL")
         c.executescript("""
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, password TEXT, role TEXT);
         CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price_cents INTEGER, stock INTEGER, max_per_user INTEGER);
