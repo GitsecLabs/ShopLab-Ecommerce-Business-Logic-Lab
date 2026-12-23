@@ -165,7 +165,7 @@ def index():
 def login():
     username = request.form.get("username","alice")
     with db() as c:
-        row = c.execute("SELECT * FROM users WHERE username=? AND password='labpass'", (username,)).fetchone()
+        row = c.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
     if not row:
         flash("Use alice or bob; lab password is labpass.")
     else:
