@@ -39,10 +39,10 @@ def proxy(token, path):
         target += "?" + request.query_string.decode("latin-1")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS and k.lower() != "cookie"}
     try:
-        upstream = requests.request(request.method, target, headers=headers, data=request.get_data(), allow_redirects=False, timeout=(3, 20), stream=True)
+        upstream = requests.request(request.method, target, headers=headers, data=request.get_data(), allow_redirects=False, timeout=(3, 20), stream=False)
     except requests.RequestException:
         abort(502)
-    response = Response(upstream.iter_content(chunk_size=8192), status=upstream.status_code)
+    response = Response(upstream.content, status=upstream.status_code)
     for key, value in upstream.headers.items():
         if key.lower() not in HOP_HEADERS and key.lower() not in {"content-encoding"}:
             response.headers[key] = value
