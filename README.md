@@ -15,7 +15,7 @@ A deliberately vulnerable, local-only training app for five business-logic class
 3. Replace the three example secrets in `.env` with independently generated random values (at least 32 characters each). Do not commit `.env` or share its contents.
 4. Run `docker compose up --build -d`.
 5. Open `http://127.0.0.1:5000`.
-6. Login as `alice` or `bob`; password: `labpass`. These are demo identities, not real user accounts.
+6. Select Alice or Bob. These are demo identities, not real password-protected accounts.
 
 Stop:
 ```powershell
@@ -24,12 +24,15 @@ docker compose down
 Reset lab data with the **Reset lab data** button in the ShopLab page. State-changing requests require a session CSRF token; a bare PowerShell POST is intentionally rejected.
 
 ## Run without Docker
+Set a strong session secret before starting the app:
 ```powershell
+$env:SHOPLAB_SECRET = py -c "import secrets; print(secrets.token_urlsafe(48))"
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 py app.py
 ```
+The Docker manager and isolated target features require the Compose stack. The core web app can run without them.
 
 ## Modes
 - **Vulnerable** (default): intentional weaknesses for learning.
@@ -68,7 +71,7 @@ The browser interface sends a session-bound `X-CSRF-Token` header on state-chang
 5. All requests are JSON unless stated otherwise.
 
 ## Lab map and seeded data
-- Alice: user id 1; Bob: user id 2; password `labpass`
+- Alice: demo user id 1; Bob: demo user id 2; no real authentication
 - Gaming Laptop: product 101, $1,200, max 2 per customer
 - Limited Edition GPU: product 202, $800, max 1 per customer
 - Wireless Mouse: product 303, $50, max 5 per customer
