@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, threading, time
+import os, sqlite3, uuid, threading, time, hashlib
 from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify, render_template, session, redirect, url_for, flash
 
@@ -26,7 +26,16 @@ def init_db():
         CREATE TABLE IF NOT EXISTS coupon_redemptions(id INTEGER PRIMARY KEY AUTOINCREMENT, coupon TEXT, user_id INTEGER, order_id TEXT, UNIQUE(coupon,user_id));
         CREATE TABLE IF NOT EXISTS vouchers(code TEXT PRIMARY KEY, balance_cents INTEGER, redeemed INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS voucher_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, order_id TEXT, amount_cents INTEGER);
+        CREATE TABLE IF NOT EXISTS ctf_challenges(id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, difficulty TEXT NOT NULL, points INTEGER NOT NULL, description TEXT NOT NULL, hint TEXT NOT NULL, flag_hash TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ctf_solves(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, challenge_id TEXT NOT NULL, solved_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, challenge_id));
         """)
+        challenge_rows = [
+            ("web-header-01", "Trust the Header?", "Web", "Beginner", 100, "Inspect the training page response and identify the special lab header documented in the challenge brief.", "Open browser DevTools, inspect the response headers, and look for the X-ShopLab-Hint header.", "SHOPLAB{headers_are_clues}"),
+            ("api-object-01", "Object Ownership", "API", "Beginner", 150, "The lab exposes two demo customer identities. Find the documented test object identifier belonging to Bob in the API product/order data.", "Switch to Bob's test identity and inspect the API response. This is a simulated object-ownership exercise, not a real account.", "SHOPLAB{check_object_ownership}"),
+            ("logic-price-01", "Never Trust the Browser", "Business Logic", "Intermediate", 200, "Use the existing price-tampering exercise. Identify the server-side rule that must override a client-supplied price.", "Compare the same request in Vulnerable and Secure modes. The flag is the principle the secure mode enforces.", "SHOPLAB{server_sets_the_price}")
+        ]
+        for row in challenge_rows:
+            c.execute("INSERT OR IGNORE INTO ctf_challenges(id,title,category,difficulty,points,description,hint,flag_hash) VALUES(?,?,?,?,?,?,?,?)", (*row[:7], hashlib.sha256(row[7].encode()).hexdigest()))
         c.execute("INSERT OR IGNORE INTO users VALUES(1,'alice','labpass','customer')")
         c.execute("INSERT OR IGNORE INTO users VALUES(2,'bob','labpass','customer')")
         c.execute("INSERT OR IGNORE INTO products VALUES(101,'Gaming Laptop',120000,20,2)")
@@ -289,6 +298,37 @@ def reset():
         c.execute("UPDATE coupons SET uses=0"); c.execute("UPDATE vouchers SET balance_cents=50000,redeemed=0")
         c.commit()
     return jsonify(status="reset",message="Lab data reset. Users and products retained.")
+
+@app.get("/api/ctf/challenges")
+def ctf_challenges():
+    with db() as c:
+        rows = c.execute("SELECT ch.id,ch.title,ch.category,ch.difficulty,ch.points,ch.description, CASE WHEN s.id IS NULL THEN 0 ELSE 1 END solved FROM ctf_challenges ch LEFT JOIN ctf_solves s ON s.challenge_id=ch.id AND s.user_id=? ORDER BY ch.points", (current_user(),)).fetchall()
+        score = c.execute("SELECT COALESCE(SUM(ch.points),0) FROM ctf_solves s JOIN ctf_challenges ch ON ch.id=s.challenge_id WHERE s.user_id=?", (current_user(),)).fetchone()[0]
+    return jsonify(challenges=[dict(r) for r in rows], score=score)
+
+@app.post("/api/ctf/submit")
+def ctf_submit():
+    data = request.get_json(force=True)
+    challenge_id = str(data.get("challenge_id", ""))
+    submitted = str(data.get("flag", "")).strip()
+    with db() as c:
+        challenge = c.execute("SELECT id,flag_hash,points FROM ctf_challenges WHERE id=?", (challenge_id,)).fetchone()
+        if not challenge:
+            return jsonify(error="Unknown challenge"), 404
+        digest = hashlib.sha256(submitted.encode()).hexdigest()
+        if not submitted or digest != challenge["flag_hash"]:
+            return jsonify(correct=False, message="Incorrect flag. Review the hint and try again."), 400
+        c.execute("INSERT OR IGNORE INTO ctf_solves(user_id,challenge_id) VALUES(?,?)", (current_user(), challenge_id))
+        c.commit()
+        score = c.execute("SELECT COALESCE(SUM(ch.points),0) FROM ctf_solves s JOIN ctf_challenges ch ON ch.id=s.challenge_id WHERE s.user_id=?", (current_user(),)).fetchone()[0]
+    return jsonify(correct=True, message="Flag accepted!", points=challenge["points"], score=score)
+
+@app.get("/api/ctf/hint/<challenge_id>")
+def ctf_hint(challenge_id):
+    with db() as c:
+        row = c.execute("SELECT hint FROM ctf_challenges WHERE id=?", (challenge_id,)).fetchone()
+    if not row: return jsonify(error="Unknown challenge"), 404
+    return jsonify(hint=row["hint"])
 
 @app.get("/health")
 def health(): return jsonify(status="ok",app="ShopLab",mode=mode())
