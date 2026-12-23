@@ -141,3 +141,42 @@ async function loadCtfChallenges(){
  }catch(e){host.textContent='Could not load challenges. Check the server and try again.';}
 }
 document.addEventListener('DOMContentLoaded',loadCtfChallenges);
+
+
+// Per-demo-user isolated Docker environment controls.
+function environmentMessage(message, running){
+ const status=document.getElementById('environment-status');
+ const start=document.getElementById('environment-start');
+ const stop=document.getElementById('environment-stop');
+ if(status)status.textContent=message;
+ if(start)start.disabled=!!running;
+ if(stop)stop.disabled=!running;
+}
+async function refreshLabEnvironment(){
+ try{
+  const response=await fetch('/api/environments'); const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Manager unavailable');
+  const env=(data.environments||[]).find(item=>item.challenge_id==='web-starter');
+  if(env)environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');
+  else environmentMessage('No active environment for this demo account.',false);
+ }catch(error){environmentMessage(error.message,false);}
+}
+async function startLabEnvironment(){
+ environmentMessage('Starting your isolated container…',false);
+ try{
+  const response=await fetch('/api/environments/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Could not start the lab');
+  environmentMessage('Running · '+data.container_id+' · private Docker network only',true);
+ }catch(error){environmentMessage(error.message,false);}
+}
+async function stopLabEnvironment(){
+ environmentMessage('Stopping your lab…',true);
+ try{
+  const response=await fetch('/api/environments/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Could not stop the lab');
+  environmentMessage('Lab stopped. Its container and private network were removed.',false);
+ }catch(error){environmentMessage(error.message,true);}
+}
+document.addEventListener('DOMContentLoaded',refreshLabEnvironment);
