@@ -181,7 +181,7 @@ async function startLabEnvironment(){
  }catch(error){environmentMessage(error.message,false);}
 }
 async function openLabEnvironment(){
- try{const response=await fetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.open(data.url,'_blank','noopener');}catch(error){environmentMessage(error.message,true);}
+ try{const response=await fetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.location.assign(data.url);}catch(error){environmentMessage(error.message,true);}
 }
 async function stopLabEnvironment(){
  environmentMessage('Stopping your lab…',true);
