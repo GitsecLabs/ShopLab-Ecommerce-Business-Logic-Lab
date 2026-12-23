@@ -12,6 +12,7 @@ TOKEN = os.environ.get("SHOPLAB_MANAGER_TOKEN", "")
 if len(TOKEN) < 32:
     raise RuntimeError("SHOPLAB_MANAGER_TOKEN must contain at least 32 characters")
 MANAGER_LOCK = threading.RLock()
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 DOCKER_HOST = os.environ.get("DOCKER_HOST", "tcp://docker-socket-proxy:2375")
 MAX_ACTIVE_PER_USER = 3
 SAFE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
@@ -189,12 +190,12 @@ def stop_environment(user_id, challenge_id):
     if network is not None:
         try:
             gateway = client.containers.get("shoplab-gateway")
-            network.disconnect(gateway, force=True)
+            gateway.reload()
+            attached = network.name in gateway.attrs.get("NetworkSettings", {}).get("Networks", {})
+            if attached:
+                network.disconnect(gateway, force=True)
         except NotFound:
             pass
-        except APIError as error:
-            if getattr(error, "status_code", None) not in (404, 409):
-                raise
 
     if container is not None:
         if container.status == "running":
