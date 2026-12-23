@@ -1,3 +1,14 @@
+async function csrfFetch(input, options={}) {
+ const method=(options.method||"GET").toUpperCase();
+ if(["POST","PUT","PATCH","DELETE"].includes(method)) {
+  const token=document.querySelector('meta[name="csrf-token"]')?.content;
+  const headers=new Headers(options.headers||{});
+  if(token) headers.set("X-CSRF-Token",token);
+  options={...options,headers};
+ }
+ return fetch(input,options);
+}
+
 const presets = {
  price:{endpoint:"/api/cart/update",body:{product_id:101,quantity:1,unit_price:"1.00",price_unit:"dollars"},lesson:"Change unit_price and compare the returned total. Enter 1.00 with Dollars, or 100 with Cents. Secure mode must ignore the supplied price and use the catalog price. Also test quantity -1."},
  coupon:{endpoint:"/api/checkout",body:{product_id:303,quantity:1,coupon:"WELCOME20"},lesson:"Create an order with WELCOME20, then repeat as the same account. Secure mode should reject a second redemption. Reset data between independent runs."},
@@ -36,9 +47,9 @@ async function sendRequest(){
  if(exercise==='race')body.amount_unit=document.getElementById('money-unit').value;
  await request(document.getElementById('endpoint').value,body);
 }
-async function request(path,body){const out=document.getElementById('output'),st=document.getElementById('status');st.textContent='Sending…';try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();st.textContent=`HTTP ${r.status}`;out.textContent=JSON.stringify(data,null,2);}catch(e){st.textContent='Request failed';out.textContent=String(e);}}
-async function runRace(){if(document.getElementById('exercise').value!=='race'){document.getElementById('status').textContent='Select the race exercise first';return;}const base=JSON.parse(document.getElementById('body').value);base.amount_unit=document.getElementById('money-unit').value;const a={...base,order_id:'parallel-A'},b={...base,order_id:'parallel-B'};const out=document.getElementById('output');document.getElementById('status').textContent='Sending concurrently…';const results=await Promise.all([fetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)}),fetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})]);const payload=[];for(let i=0;i<results.length;i++)payload.push({request:i?'parallel-B':'parallel-A',http_status:results[i].status,response:await results[i].json()});document.getElementById('status').textContent='Two responses received';out.textContent=JSON.stringify(payload,null,2);}
-async function resetLab(){const r=await fetch('/api/reset',{method:'POST'});const d=await r.json();document.getElementById('status').textContent='Reset complete';document.getElementById('output').textContent=JSON.stringify(d,null,2);}
+async function request(path,body){const out=document.getElementById('output'),st=document.getElementById('status');st.textContent='Sending…';try{const r=await csrfFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();st.textContent=`HTTP ${r.status}`;out.textContent=JSON.stringify(data,null,2);}catch(e){st.textContent='Request failed';out.textContent=String(e);}}
+async function runRace(){if(document.getElementById('exercise').value!=='race'){document.getElementById('status').textContent='Select the race exercise first';return;}const base=JSON.parse(document.getElementById('body').value);base.amount_unit=document.getElementById('money-unit').value;const a={...base,order_id:'parallel-A'},b={...base,order_id:'parallel-B'};const out=document.getElementById('output');document.getElementById('status').textContent='Sending concurrently…';const results=await Promise.all([csrfFetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)}),csrfFetch('/api/voucher/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})]);const payload=[];for(let i=0;i<results.length;i++)payload.push({request:i?'parallel-B':'parallel-A',http_status:results[i].status,response:await results[i].json()});document.getElementById('status').textContent='Two responses received';out.textContent=JSON.stringify(payload,null,2);}
+async function resetLab(){const r=await csrfFetch('/api/reset',{method:'POST'});const d=await r.json();document.getElementById('status').textContent='Reset complete';document.getElementById('output').textContent=JSON.stringify(d,null,2);}
 loadPreset();
 
 
@@ -125,7 +136,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 async function loadCtfChallenges(){
  const host=document.getElementById('ctf-challenges'); if(!host)return;
  try{
-  const response=await fetch('/api/ctf/challenges'); const data=await response.json();
+  const response=await csrfFetch('/api/ctf/challenges'); const data=await response.json();
   document.getElementById('ctf-score').textContent=data.score;
   host.replaceChildren();
   data.challenges.forEach(ch=>{
@@ -136,11 +147,11 @@ async function loadCtfChallenges(){
    const points=document.createElement('p'); points.className='ctf-points'; points.textContent=ch.points+' points';
    const hint=document.createElement('button'); hint.className='secondary'; hint.type='button'; hint.textContent='Show hint';
    const hintText=document.createElement('p'); hintText.className='ctf-hint'; hintText.hidden=true;
-   hint.addEventListener('click',async()=>{const r=await fetch('/api/ctf/hint/'+encodeURIComponent(ch.id));const d=await r.json();hintText.textContent=d.hint;hintText.hidden=false;});
+   hint.addEventListener('click',async()=>{const r=await csrfFetch('/api/ctf/hint/'+encodeURIComponent(ch.id));const d=await r.json();hintText.textContent=d.hint;hintText.hidden=false;});
    const input=document.createElement('input'); input.placeholder='SHOPLAB{your_flag}'; input.setAttribute('aria-label','Flag for '+ch.title); input.disabled=!!ch.solved;
    const submit=document.createElement('button'); submit.className='button'; submit.type='button'; submit.textContent=ch.solved?'Solved ✓':'Submit flag'; submit.disabled=!!ch.solved;
    submit.addEventListener('click',async()=>{
-    const r=await fetch('/api/ctf/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:ch.id,flag:input.value})});
+    const r=await csrfFetch('/api/ctf/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:ch.id,flag:input.value})});
     const result=await r.json(); const feedback=document.getElementById('ctf-feedback');
     feedback.textContent=result.message||result.error||'Request complete';
     if(r.ok)loadCtfChallenges();
@@ -164,7 +175,7 @@ function environmentMessage(message, running){
 }
 async function refreshLabEnvironment(){
  try{
-  const response=await fetch('/api/environments'); const data=await response.json();
+  const response=await csrfFetch('/api/environments'); const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Manager unavailable');
   const env=(data.environments||[]).find(item=>item.challenge_id==='web-starter');
   if(env){environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');const open=document.getElementById('environment-open');if(open)open.disabled=env.status!=='running';}
@@ -174,19 +185,19 @@ async function refreshLabEnvironment(){
 async function startLabEnvironment(){
  environmentMessage('Starting your isolated container…',false);
  try{
-  const response=await fetch('/api/environments/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
+  const response=await csrfFetch('/api/environments/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not start the lab');
   environmentMessage('Running · '+data.container_id+' · private network + localhost gateway',true);const open=document.getElementById('environment-open');if(open)open.disabled=false;
  }catch(error){environmentMessage(error.message,false);}
 }
 async function openLabEnvironment(){
- try{const response=await fetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.location.assign(data.url);}catch(error){environmentMessage(error.message,true);}
+ try{const response=await csrfFetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.location.assign(data.url);}catch(error){environmentMessage(error.message,true);}
 }
 async function stopLabEnvironment(){
  environmentMessage('Stopping your lab…',true);
  try{
-  const response=await fetch('/api/environments/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
+  const response=await csrfFetch('/api/environments/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not stop the lab');
   environmentMessage('Lab stopped. Its container and private network were removed.',false);const open=document.getElementById('environment-open');if(open)open.disabled=true;
