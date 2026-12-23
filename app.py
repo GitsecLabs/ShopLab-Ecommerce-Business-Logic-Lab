@@ -330,6 +330,15 @@ def ctf_hint(challenge_id):
     if not row: return jsonify(error="Unknown challenge"), 404
     return jsonify(hint=row["hint"])
 
+@app.after_request
+def add_training_clue_header(response):
+    # Deliberate clue for the local CTF header-inspection challenge only.
+    if request.path == "/":
+        response.headers["X-ShopLab-Hint"] = "SHOPLAB{headers_are_clues}"
+    elif request.path == "/api/products":
+        response.headers["X-ShopLab-Hint"] = "SHOPLAB{check_object_ownership}"
+    return response
+
 @app.get("/health")
 def health(): return jsonify(status="ok",app="ShopLab",mode=mode())
 
