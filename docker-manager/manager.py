@@ -1,12 +1,17 @@
 import hmac
 import os
 import re
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
+from functools import wraps
+import threading
 import docker
 from docker.errors import DockerException, NotFound, APIError
 
 app = Flask(__name__)
 TOKEN = os.environ.get("SHOPLAB_MANAGER_TOKEN", "")
+if len(TOKEN) < 32:
+    raise RuntimeError("SHOPLAB_MANAGER_TOKEN must contain at least 32 characters")
+MANAGER_LOCK = threading.RLock()
 DOCKER_HOST = os.environ.get("DOCKER_HOST", "tcp://docker-socket-proxy:2375")
 MAX_ACTIVE_PER_USER = 3
 SAFE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
@@ -22,7 +27,24 @@ CHALLENGES = {
 }
 
 def docker_client():
-    return docker.DockerClient(base_url=DOCKER_HOST, timeout=12)
+    client = getattr(g, "_shoplab_docker_client", None)
+    if client is None:
+        client = docker.DockerClient(base_url=DOCKER_HOST, timeout=12)
+        g._shoplab_docker_client = client
+    return client
+
+@app.teardown_appcontext
+def close_docker_client(exception=None):
+    client = g.pop("_shoplab_docker_client", None)
+    if client is not None:
+        client.close()
+
+def synchronized(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        with MANAGER_LOCK:
+            return fn(*args, **kwargs)
+    return wrapper
 
 def authorized():
     supplied = request.headers.get("Authorization", "")
@@ -50,6 +72,7 @@ def find_environment(client, user_id, challenge_id):
     return found[0] if found else None
 
 @app.post("/v1/environments/start")
+@synchronized
 def start_environment():
     data = request.get_json(silent=True) or {}
     user_id = str(data.get("user_id", ""))
@@ -62,10 +85,12 @@ def start_environment():
     if existing:
         if existing.status != "running":
             existing.start()
-        try:
-            client.networks.get(names(user_id, challenge_id)[1]).connect(client.containers.get("shoplab-gateway"), aliases=["shoplab-gateway"])
-        except APIError:
-            pass  # Already attached; the manager remains the only network controller.
+        network = client.networks.get(names(user_id, challenge_id)[1])
+        gateway = client.containers.get("shoplab-gateway")
+        gateway.reload()
+        attached = network.name in gateway.attrs.get("NetworkSettings", {}).get("Networks", {})
+        if not attached:
+            network.connect(gateway, aliases=["shoplab-gateway"])
         return jsonify(status="running", challenge_id=challenge_id,
                        container_id=existing.short_id, internal_host=existing.name,
                        internal_port=CHALLENGES[challenge_id]["port"], reused=True)
@@ -77,10 +102,15 @@ def start_environment():
 
     container_name, network_name = names(user_id, challenge_id)
     config = CHALLENGES[challenge_id]
-    network = client.networks.create(
-        network_name, driver="bridge", internal=True,
-        labels={**user_labels, "shoplab.challenge": challenge_id}
-    )
+    network_created = False
+    try:
+        network = client.networks.get(network_name)
+    except NotFound:
+        network = client.networks.create(
+            network_name, driver="bridge", internal=True,
+            labels={**user_labels, "shoplab.challenge": challenge_id}
+        )
+        network_created = True
     container = None
     try:
         container = client.containers.create(
@@ -103,7 +133,10 @@ def start_environment():
         container.start()
         # The trusted localhost gateway joins only active target networks.
         gateway = client.containers.get("shoplab-gateway")
-        network.connect(gateway, aliases=["shoplab-gateway"])
+        gateway.reload()
+        attached = network.name in gateway.attrs.get("NetworkSettings", {}).get("Networks", {})
+        if not attached:
+            network.connect(gateway, aliases=["shoplab-gateway"])
     except Exception:
         if container is not None:
             try:
@@ -114,7 +147,11 @@ def start_environment():
                 container.remove(force=True)
             except Exception:
                 pass
-        network.remove()
+        if network_created:
+            try:
+                network.remove()
+            except (NotFound, APIError):
+                pass
         raise
 
     return jsonify(status="running", challenge_id=challenge_id,
@@ -137,6 +174,7 @@ def list_environments(user_id):
     } for c in containers])
 
 @app.delete("/v1/environments/<user_id>/<challenge_id>")
+@synchronized
 def stop_environment(user_id, challenge_id):
     if not SAFE_ID.fullmatch(user_id) or challenge_id not in CHALLENGES:
         return jsonify(error="Invalid user or challenge"), 400
@@ -145,16 +183,29 @@ def stop_environment(user_id, challenge_id):
     _, network_name = names(user_id, challenge_id)
     try:
         network = client.networks.get(network_name)
-        try:
-            network.disconnect(client.containers.get("shoplab-gateway"), force=True)
-        except (NotFound, APIError):
-            pass
-        if container:
-            container.stop(timeout=3)
-            container.remove()
-        network.remove()
     except NotFound:
-        pass
+        network = None
+
+    if network is not None:
+        try:
+            gateway = client.containers.get("shoplab-gateway")
+            network.disconnect(gateway, force=True)
+        except NotFound:
+            pass
+        except APIError as error:
+            if getattr(error, "status_code", None) not in (404, 409):
+                raise
+
+    if container is not None:
+        if container.status == "running":
+            container.stop(timeout=3)
+        container.remove()
+
+    if network is not None:
+        try:
+            network.remove()
+        except NotFound:
+            pass
     return jsonify(status="stopped", challenge_id=challenge_id)
 
 @app.errorhandler(DockerException)
