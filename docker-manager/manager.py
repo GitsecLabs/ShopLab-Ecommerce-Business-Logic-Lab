@@ -81,6 +81,7 @@ def start_environment():
         network_name, driver="bridge", internal=True,
         labels={**user_labels, "shoplab.challenge": challenge_id}
     )
+    container = None
     try:
         container = client.containers.create(
             image=config["image"],
@@ -104,6 +105,15 @@ def start_environment():
         gateway = client.containers.get("shoplab-gateway")
         network.connect(gateway, aliases=["shoplab-gateway"])
     except Exception:
+        if container is not None:
+            try:
+                container.stop(timeout=2)
+            except Exception:
+                pass
+            try:
+                container.remove(force=True)
+            except Exception:
+                pass
         network.remove()
         raise
 
