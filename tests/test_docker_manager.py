@@ -2,7 +2,7 @@ import os
 import sys
 import unittest
 
-os.environ["SHOPLAB_MANAGER_TOKEN"] = "unit-test-secret"
+os.environ["SHOPLAB_MANAGER_TOKEN"] = "unit-test-manager-secret-" + ("x" * 40)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "docker-manager")))
 import manager
 
@@ -23,7 +23,7 @@ class DockerManagerApiTests(unittest.TestCase):
     def test_invalid_challenge_is_rejected_before_docker_access(self):
         response = self.client.post(
             "/v1/environments/start",
-            headers={"Authorization": "Bearer unit-test-secret"},
+            headers={"Authorization": "Bearer unit-test-manager-secret-" + ("x" * 40)},
             json={"user_id": "1", "challenge_id": "not-allowlisted"},
         )
         self.assertEqual(response.status_code, 400)
