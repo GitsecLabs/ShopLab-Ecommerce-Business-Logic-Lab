@@ -145,5 +145,52 @@ Vulnerable mode accepts quantity above the per-customer limit. Secure mode rejec
 - `POST /api/reset`
 - `GET /health`
 
+
+## Isolated Docker challenge environments (experimental)
+
+ShopLab now includes a separate Docker manager for one starter target. The Flask web app does **not** mount the Docker socket. A socket-proxy service exposes only the Docker API categories required by the manager, and the manager accepts only the repository's fixed challenge allowlist.
+
+### First-time setup (PowerShell)
+
+1. Create a local .env file from the example:
+   ~~~powershell
+   Copy-Item .env.example .env
+   ~~~
+2. Open .env and replace the example manager token with a long random value. Generate one with:
+   ~~~powershell
+   py -c "import secrets; print(secrets.token_urlsafe(48))"
+   ~~~
+3. Build the approved starter target image:
+   ~~~powershell
+   docker compose --profile images build challenge-image
+   ~~~
+4. Start ShopLab, its manager, and the restricted socket proxy:
+   ~~~powershell
+   docker compose up --build -d
+   ~~~
+5. Open http://127.0.0.1:5000, choose Alice or Bob, then select **Launch lab** in the isolated Docker section.
+
+Stop a player's lab from the same section. To stop all ShopLab services:
+~~~powershell
+docker compose down
+~~~
+
+### What happens when a player launches a lab?
+
+- ShopLab sends the selected challenge ID and current demo-user ID to the private manager API.
+- The manager checks a fixed allowlist; the browser cannot choose an image, command, port mapping, volume, or Docker option.
+- The manager creates one container and one Docker network for that demo user and challenge.
+- The network is marked internal, and the container has no published host port, no capabilities, no writable root filesystem, no privilege escalation, and fixed CPU / memory / process limits.
+- Repeated launches reuse the player's existing container. Stopping removes the container and its private network.
+- A maximum of three running managed labs is enforced per demo user.
+
+### Current limitation — no browser gateway yet
+
+The first manager milestone can create, inspect, and stop isolated containers. The target has **no public port** and is not yet reachable from the player's browser. A per-player authenticated reverse proxy / gateway is a separate next milestone. The UI states this clearly; it does not expose Docker container IPs as if they were public URLs.
+
+### Security boundary
+
+This is an experimental **local training feature**, not a production multi-tenant hosting service. Docker API access is extremely powerful: compromise of the manager or its socket proxy can still threaten the Docker host. Run this only on a dedicated disposable lab VM / machine, never on a computer holding production workloads or sensitive data. Do not publish the manager or socket-proxy ports, do not expose ShopLab publicly, and do not run untrusted challenge images. The current Alice/Bob demo identity system is not real user authentication; production player isolation requires proper accounts and authorization before any public deployment.
+
 ## Important implementation notes
 This is an educational deliberately vulnerable app, not production commerce software. The secure mode is a teaching reference, not a production security certification. The SQLite database is local. The app intentionally omits real payment processing, inventory reservation, email, shipping, and account registration.
