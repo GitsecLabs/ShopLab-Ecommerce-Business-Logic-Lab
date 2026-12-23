@@ -1,4 +1,20 @@
 services:
+  data-permissions:
+    image: alpine:3.21
+    user: "0:0"
+    command: ["sh", "-c", "chown -R 10001:10001 /data"]
+    volumes:
+      - shoplab_data:/data
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   shoplab:
     build: .
     container_name: shoplab
@@ -30,6 +46,8 @@ services:
     networks:
       - shoplab_app
     depends_on:
+      data-permissions:
+        condition: service_completed_successfully
       docker-manager:
         condition: service_healthy
       gateway:
