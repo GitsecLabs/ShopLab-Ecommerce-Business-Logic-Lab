@@ -98,12 +98,16 @@ const shopLabTranslations = {
   'A challenge scoreboard and per-player progress will be added after the challenge engine.':'Un classement et le suivi des joueurs seront ajoutés après le moteur de défis.',
   'Your private lab environment':'Ton environnement de lab privé',
   'ONE PLAYER · ONE CONTAINER':'UN JOUEUR · UN CONTENEUR',
-  'Start a private HTTP target for the selected demo identity. Each player gets a separate container and an internal-only Docker network.':'Lance une cible HTTP privée pour le compte de démonstration choisi. Chaque joueur reçoit son propre conteneur et un réseau Docker interne.',
+  'Start a private HTTP target for the active demo identity. Each player gets a separate container and an internal-only Docker network.':'Lance une cible HTTP privée pour le compte de démonstration actif. Chaque joueur reçoit son propre conteneur et un réseau Docker interne.',
   'HTTP Starter Target':'Cible HTTP de démarrage',
   'Beginner · 128 MB RAM · 0.5 CPU · no public port':'Débutant · 128 Mo RAM · 0,5 CPU · aucun port public',
   'Checking environment…':'Vérification de l’environnement…',
   'Launch lab':'Lancer le lab',
-  'Stop lab':'Arrêter le lab',
+  'Stop lab':'Arrêter le lab', 'Open target':'Ouvrir la cible', 'Refresh status':'Actualiser le statut',
+  'Starting your isolated container…':'Démarrage du conteneur isolé…',
+  'Stopping your lab…':'Arrêt du lab…',
+  'Opening your lab…':'Ouverture du lab…',
+  'Demo account':'Compte de démonstration',
   'The container is isolated and starts without public access. A browser gateway / reverse proxy will be added in a later step before players can interact with its HTTP service.':'Le conteneur est isolé et sans accès public. Une passerelle / un reverse proxy sera ajouté avant de permettre aux joueurs d’utiliser son service HTTP.',
   'No active environment for this demo account.':'Aucun environnement actif pour ce compte de démonstration.'
  }
@@ -165,42 +169,71 @@ document.addEventListener('DOMContentLoaded',loadCtfChallenges);
 
 
 // Per-demo-user isolated Docker environment controls.
-function environmentMessage(message, running){
+// Never enable actions from a stale account or a request still in flight.
+function setEnvironmentState(state, message){
  const status=document.getElementById('environment-status');
- const start=document.getElementById('environment-start');
- const stop=document.getElementById('environment-stop');
- if(status)status.textContent=message;
- if(start)start.disabled=!!running;
- if(stop)stop.disabled=!running;
+ if(status){
+  status.dataset.enText=message;
+  const dict=shopLabTranslations[document.documentElement.lang]||shopLabTranslations.en;
+  status.textContent=dict[message]||message;
+ }
+ const enabled={
+  'environment-start': state==='idle'||state==='stopped',
+  'environment-open': state==='running',
+  'environment-stop': state==='running'||state==='stopped',
+  'environment-refresh': state!=='busy'
+ };
+ for(const [id,allowed] of Object.entries(enabled)){
+  const control=document.getElementById(id);
+  if(control)control.disabled=!allowed;
+ }
 }
-async function refreshLabEnvironment(){
+async function refreshLabEnvironment(previousError=''){
+ setEnvironmentState('busy','Checking environment…');
+ const withError=message=>previousError?previousError+' · '+message:message;
  try{
-  const response=await csrfFetch('/api/environments'); const data=await response.json();
+  const response=await csrfFetch('/api/environments',{cache:'no-store'});
+  const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Manager unavailable');
   const env=(data.environments||[]).find(item=>item.challenge_id==='web-starter');
-  if(env){environmentMessage('Status: '+env.status+' · Container '+env.container_id,env.status==='running');const open=document.getElementById('environment-open');if(open)open.disabled=env.status!=='running';}
-  else {environmentMessage('No active environment for this demo account.',false);const open=document.getElementById('environment-open');if(open)open.disabled=true;}
- }catch(error){environmentMessage(error.message,false);}
+  if(env){
+   const state=env.status==='running'?'running':'stopped';
+   setEnvironmentState(state,withError('Status: '+env.status+' · Container '+env.container_id));
+  }else{
+   setEnvironmentState('idle',withError('No active environment for this demo account.'));
+  }
+ }catch(error){
+  setEnvironmentState('unavailable',withError(error.message));
+ }
 }
 async function startLabEnvironment(){
- environmentMessage('Starting your isolated container…',false);
+ setEnvironmentState('busy','Starting your isolated container…');
  try{
   const response=await csrfFetch('/api/environments/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not start the lab');
-  environmentMessage('Running · '+data.container_id+' · private network + localhost gateway',true);const open=document.getElementById('environment-open');if(open)open.disabled=false;
- }catch(error){environmentMessage(error.message,false);}
+  await refreshLabEnvironment();
+ }catch(error){await refreshLabEnvironment(error.message);}
 }
 async function openLabEnvironment(){
- try{const response=await csrfFetch('/api/environments/access',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Gateway access unavailable');window.location.assign(data.url);}catch(error){environmentMessage(error.message,true);}
+ setEnvironmentState('busy','Opening your lab…');
+ try{
+  const response=await csrfFetch('/api/environments/access',{method:'POST'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Gateway access unavailable');
+  window.location.assign(data.url);
+ }catch(error){await refreshLabEnvironment(error.message);}
 }
 async function stopLabEnvironment(){
- environmentMessage('Stopping your lab…',true);
+ setEnvironmentState('busy','Stopping your lab…');
  try{
   const response=await csrfFetch('/api/environments/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:'web-starter'})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not stop the lab');
-  environmentMessage('Lab stopped. Its container and private network were removed.',false);const open=document.getElementById('environment-open');if(open)open.disabled=true;
- }catch(error){environmentMessage(error.message,true);}
+  await refreshLabEnvironment();
+ }catch(error){await refreshLabEnvironment(error.message);}
 }
-document.addEventListener('DOMContentLoaded',refreshLabEnvironment);
+document.addEventListener('DOMContentLoaded',()=>refreshLabEnvironment());
+window.addEventListener('pageshow',event=>{
+ if(event.persisted)window.location.reload();
+});

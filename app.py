@@ -466,6 +466,9 @@ def ctf_hint(challenge_id):
 
 @app.after_request
 def add_training_clue_header(response):
+    # Account-specific HTML, progress and capabilities must not be cached across switches.
+    if request.path == "/" or request.path.startswith("/api/environments") or request.path == "/api/ctf/challenges":
+        response.headers["Cache-Control"] = "no-store"
     # Deliberate clue for the local CTF header-inspection challenge only.
     if request.path == "/":
         response.headers["X-ShopLab-Hint"] = "SHOPLAB{headers_are_clues}"
